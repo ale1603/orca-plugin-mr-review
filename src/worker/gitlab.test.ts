@@ -471,7 +471,7 @@ test('getMr reads every page of discussions and one GraphQL call for the reviewe
   assert.deepEqual(mr.reviewers, [{ login: 'bob', state: 'APPROVED' }])
   assert.equal(mr.reviewDecision, 'APPROVED')
   const graphql = calls.find((c) => endpointOf(c) === 'graphql')
-  assert.deepEqual(graphql?.args, ['api', '--hostname', HOST, '--method', 'POST', 'graphql', '--input', '-'])
+  assert.deepEqual(graphql?.args, ['api', '--hostname', HOST, '--method', 'POST', 'graphql', '--header', 'Content-Type: application/json', '--input', '-'])
   const sent = JSON.parse(graphql?.options.input ?? '{}')
   assert.deepEqual(sent.variables, { fullPath: 'acme/web', iid: '7' })
   assert.match(sent.query, /reviewState/)
@@ -553,15 +553,15 @@ test('comments, replies and resolve send their text on stdin with an explicit me
   })
   const body = 'Looks good; `rm -rf /` $(whoami) "quoted"'
   assert.equal(await client.comment(WEB, 7, body), `${WEB_URL}#note_90`)
-  assert.deepEqual(calls[0].args, ['api', '--hostname', HOST, '--method', 'POST', `${MR_PATH}/notes`, '--input', '-'])
+  assert.deepEqual(calls[0].args, ['api', '--hostname', HOST, '--method', 'POST', `${MR_PATH}/notes`, '--header', 'Content-Type: application/json', '--input', '-'])
   assert.deepEqual(JSON.parse(calls[0].options.input ?? ''), { body })
 
   const reply = await client.reply(WEB, 7, 'aaaa1111', 'thanks')
-  assert.deepEqual(calls[1].args, ['api', '--hostname', HOST, '--method', 'POST', `${MR_PATH}/discussions/aaaa1111/notes`, '--input', '-'])
+  assert.deepEqual(calls[1].args, ['api', '--hostname', HOST, '--method', 'POST', `${MR_PATH}/discussions/aaaa1111/notes`, '--header', 'Content-Type: application/json', '--input', '-'])
   assert.deepEqual(reply, { id: '91', databaseId: 91, author: 'erin', body: 'thanks', createdAt: '2026-01-02T00:00:00Z', url: `${WEB_URL}#note_91` })
 
   assert.equal(await client.setResolved(WEB, 7, 'aaaa1111', true), true)
-  assert.deepEqual(calls[2].args, ['api', '--hostname', HOST, '--method', 'PUT', `${MR_PATH}/discussions/aaaa1111`, '--input', '-'])
+  assert.deepEqual(calls[2].args, ['api', '--hostname', HOST, '--method', 'PUT', `${MR_PATH}/discussions/aaaa1111`, '--header', 'Content-Type: application/json', '--input', '-'])
   assert.deepEqual(JSON.parse(calls[2].options.input ?? ''), { resolved: true })
 
   setLang('en')
@@ -976,7 +976,7 @@ test('rows come from one GraphQL call per project: the iids, the project path an
   const { client, calls } = fake({ graphql: rowsAnswer(rowNode(7), rowNode(8)) })
   const rows = await client.rows(NESTED, [7, 8, 9])
   assert.equal(calls.length, 1)
-  assert.deepEqual(calls[0].args, ['api', '--hostname', HOST, '--method', 'POST', 'graphql', '--input', '-'])
+  assert.deepEqual(calls[0].args, ['api', '--hostname', HOST, '--method', 'POST', 'graphql', '--header', 'Content-Type: application/json', '--input', '-'])
   const sent = JSON.parse(calls[0].options.input ?? '{}')
   assert.deepEqual(sent.variables, { fullPath: 'acme/platform/web', iids: ['7', '8', '9'] })
   assert.match(sent.query, /mergeRequests\(iids: \$iids\)/)

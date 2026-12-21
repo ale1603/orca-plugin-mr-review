@@ -226,7 +226,7 @@ const DISCUSSIONS_JSON = JSON.stringify([
   { id: 'cccc3333', individual_note: true, notes: [note(31, 'general remark')] },
   { id: 'dddd4444', individual_note: true, notes: [note(41, 'approved this merge request', { system: true, author: { username: 'dave' } })] }
 ])
-const GRAPHQL = /^glab api --hostname gitlab\.example\.com --method POST graphql --input -$/
+const GRAPHQL = /^glab api --hostname gitlab\.example\.com --method POST graphql --header Content-Type: application\/json --input -$/
 const reviewer = (username: string, reviewState: string) => ({ username, mergeRequestInteraction: { reviewState } })
 const GRAPHQL_JSON = JSON.stringify({
   data: {
@@ -390,7 +390,7 @@ test('mr.file reads a file at a commit with an encoded, checked path', async () 
   await mounted.deactivate()
 })
 
-const put = (endpoint: string, input = true) => new RegExp(`^glab api --hostname ${escapeRe(H)} --method PUT ${escapeRe(endpoint)}${input ? ' --input -' : ''}$`)
+const put = (endpoint: string, input = true) => new RegExp(`^glab api --hostname ${escapeRe(H)} --method PUT ${escapeRe(endpoint)}${input ? ' --header Content-Type: application/json --input -' : ''}$`)
 
 /** MR_ROUTES where the MR reads as merged once the merge PUT went through. */
 function mergeRoutes(merge: Reply): { routes: [RegExp, Reply][]; merged: () => boolean } {
@@ -414,7 +414,7 @@ test('mr.merge sends the sha guard, squash, the branch deletion and the commit m
   assert.equal(out.ok, true)
   assert.equal(out.mr?.state, 'MERGED')
   const merge = w.runner.calls.find((c) => c.args.includes('PUT'))
-  assert.deepEqual(merge?.args, ['api', '--hostname', H, '--method', 'PUT', `${WEB}/merge_requests/7/merge`, '--input', '-'])
+  assert.deepEqual(merge?.args, ['api', '--hostname', H, '--method', 'PUT', `${WEB}/merge_requests/7/merge`, '--header', 'Content-Type: application/json', '--input', '-'])
   assert.deepEqual(JSON.parse(merge?.input ?? ''), { squash: true, should_remove_source_branch: true, sha: 'abc1234def', squash_commit_message: 'Add feature\n\nBody' })
   assert.equal(mounted.host.callsOf('notifications.show').length, 1)
   await mounted.deactivate()
@@ -467,7 +467,7 @@ test('mr.rebase asks GitLab, waits for it and answers the MR again', async () =>
 })
 
 const SHA_A = createHash('sha1').update('src/a.ts').digest('hex')
-const post = (endpoint: string, input = true) => new RegExp(`^glab api --hostname ${escapeRe(H)} --method POST ${escapeRe(endpoint)}${input ? ' --input -' : ''}$`)
+const post = (endpoint: string, input = true) => new RegExp(`^glab api --hostname ${escapeRe(H)} --method POST ${escapeRe(endpoint)}${input ? ' --header Content-Type: application/json --input -' : ''}$`)
 const MR = `${WEB}/merge_requests/7`
 
 test('a range that starts on the deleted side keeps both ends in its position', async () => {
@@ -583,7 +583,7 @@ test('comments, inline comments, replies and resolve go through glab without a s
     [post(`${MR}/notes`), '{"id":90}'],
     [post(`${MR}/discussions`), '{"id":"abcabc","notes":[{"id":91}]}'],
     [post(`${MR}/discussions/aaaa1111/notes`), JSON.stringify(note(92, 'done', { author: { username: 'erin' } }))],
-    [new RegExp(`^glab api --hostname ${escapeRe(H)} --method PUT ${escapeRe(MR)}/discussions/aaaa1111 --input -$`), (call) => JSON.stringify({ id: 'aaaa1111', notes: [{ id: 11, resolvable: true, resolved: JSON.parse(call.input ?? '{}').resolved }] })]
+    [new RegExp(`^glab api --hostname ${escapeRe(H)} --method PUT ${escapeRe(MR)}/discussions/aaaa1111 --header Content-Type: application/json --input -$`), (call) => JSON.stringify({ id: 'aaaa1111', notes: [{ id: 11, resolvable: true, resolved: JSON.parse(call.input ?? '{}').resolved }] })]
   ])
   const mounted = await w.mount()
   const body = 'Looks good; `rm -rf /` $(whoami) "quoted"'
@@ -1811,7 +1811,7 @@ test('batch.load: 8 MRs in 3 projects cost 3 GraphQL calls and no REST call; eac
   const out = await mounted.request('batch.load', { id: 'b1', mrs })
   const calls = glabCalls(w)
   assert.equal(calls.length, 3)
-  assert.ok(calls.every((c) => c.args.join(' ') === 'api --hostname gitlab.example.com --method POST graphql --input -'), 'only GraphQL, no REST')
+  assert.ok(calls.every((c) => c.args.join(' ') === 'api --hostname gitlab.example.com --method POST graphql --header Content-Type: application/json --input -'), 'only GraphQL, no REST')
   assert.deepEqual(calls.map((c) => (JSON.parse(c.input ?? '{}') as { variables: { fullPath: string; iids: string[] } }).variables).sort((a, b) => a.fullPath.localeCompare(b.fullPath)), [
     { fullPath: 'acme/platform/web', iids: ['3', '6'] },
     { fullPath: 'acme/tools', iids: ['5', '7'] },
@@ -1914,7 +1914,7 @@ test('batch.load: a host that cannot run the row query is read with one REST cal
     [3, 'MERGED', null]
   ])
   // Two projects asked GraphQL (and were refused), then each MR was read once, never more.
-  const sent = glabCalls(w).map((c) => c.args.at(-3) === 'graphql' ? 'graphql' : c.args.at(-1))
+  const sent = glabCalls(w).map((c) => c.args.includes('graphql') ? 'graphql' : c.args.at(-1))
   assert.equal(sent.filter((s) => s === 'graphql').length, 2)
   assert.deepEqual(sent.filter((s) => s !== 'graphql').sort(), [`${WEB}/merge_requests/7`, `${WEB}/merge_requests/8`, 'projects/acme%2Ftools/merge_requests/3'].sort())
   assert.equal(out.items[0].mr?.checks.state, 'failure')

@@ -728,7 +728,9 @@ export class GitLab {
     const args = ['api', '--hostname', ref.host]
     if (method) args.push('--method', method)
     args.push(endpoint)
-    if (body !== undefined) args.push('--input', '-')
+    // `--input` sends the bytes as they are and no content type: without this header GitLab cannot
+    // read the body ("Unexpected end of document" on GraphQL), so every call with a body needs it.
+    if (body !== undefined) args.push('--header', 'Content-Type: application/json', '--input', '-')
     try {
       const { stdout } = await this.deps.run(bin, args, { ...run, ...(body !== undefined ? { input: JSON.stringify(body) } : {}) })
       return stdout
