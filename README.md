@@ -2,8 +2,6 @@
 
 Review GitLab merge requests inside [Orca](https://www.onorca.dev) in a dense, Linear-style layout, with a multi-agent AI chat beside every MR.
 
-> **Status: 0.1.0, not yet tried against a real GitLab inside a running Orca.** The code passes its own tests against a fake `glab`; the steps that need a live instance are listed in [`docs/manual-test.md`](docs/manual-test.md). Screenshots will be added after that first manual run.
-
 This is a port of [pr-review-plugin](https://github.com/OctavioSerpe/pr-review-plugin) by Octavio Serpe (MIT), moved from GitHub pull requests to GitLab merge requests. See [NOTICE](NOTICE).
 
 ## What it does
@@ -17,6 +15,8 @@ This is a port of [pr-review-plugin](https://github.com/OctavioSerpe/pr-review-p
 - **Batch Hub:** paste a chat message with MR links from several projects and review them in one tab, with one agent that sees all of them. Rows load with one GraphQL call per project.
 - **Quick actions:** open the MR link on your clipboard, and the current branch's MR in the status bar.
 - **Dark, light and auto themes; English and Spanish UI** (follows Orca's language).
+
+![Agent chat panel beside a merge request: quick prompts, the agent picker and the input with attach and @ buttons.](assets/screenshot-agent-chat.png)
 
 ## Requirements
 
