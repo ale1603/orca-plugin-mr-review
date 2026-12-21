@@ -1,0 +1,79 @@
+# MR Review for Orca
+
+Review GitLab merge requests inside [Orca](https://www.onorca.dev) in a dense, Linear-style layout, with a multi-agent AI chat beside every MR.
+
+> **Status: 0.1.0, not yet tried against a real GitLab inside a running Orca.** The code passes its own tests against a fake `glab`; the steps that need a live instance are listed in [`docs/manual-test.md`](docs/manual-test.md). Screenshots will be added after that first manual run.
+
+This is a port of [pr-review-plugin](https://github.com/OctavioSerpe/pr-review-plugin) by Octavio Serpe (MIT), moved from GitHub pull requests to GitLab merge requests. See [NOTICE](NOTICE).
+
+## What it does
+
+- **Overview, diffs and commits:** two-column MR overview, split and unified diffs with syntax and word-level highlights, a file tree, per-file "Reviewed", a commit picker, labels, reviewers and approvals, and the head pipeline with its jobs.
+- **Comments and reviews:** single and multi-line comments, `suggestion` blocks rendered as mini diffs, pending comments submitted in one batch (GitLab draft notes), replies, resolve and unresolve, an Outdated group for threads whose line is gone, and Approve.
+- **Merge and rebase:** the form follows the project's merge method and squash policy; the button is disabled with GitLab's own reason (draft, failed pipeline, unresolved discussions, conflicts, needs rebase). A push that lands while you review stops the merge.
+- **Inline images:** pictures in descriptions and comments (including private uploads) and before/after previews of changed images.
+- **Go to Definition:** Cmd/Ctrl+Click on a symbol opens a side peek from your local checkout, or from the project search checked at the MR head. Follow definitions in tabs, expand lines, open the file in Orca.
+- **Agent chat:** ask about the MR with Claude Code, Codex, Antigravity or Devin (whichever CLIs you have), with one agent/model/effort picker, `@file` and line-range context, and pasted images or files. Each agent is restricted as listed under "How it works".
+- **Batch Hub:** paste a chat message with MR links from several projects and review them in one tab, with one agent that sees all of them. Rows load with one GraphQL call per project.
+- **Quick actions:** open the MR link on your clipboard, and the current branch's MR in the status bar.
+- **Dark, light and auto themes; English and Spanish UI** (follows Orca's language).
+
+## Requirements
+
+- [Orca](https://www.onorca.dev) 1.4.300 or later.
+- The [GitLab CLI](https://gitlab.com/gitlab-org/cli) (`glab`), signed in to your host: `glab auth status --hostname <host>`. Nothing else is needed; the plugin never stores a token.
+- GitLab SaaS or self-managed, including the Free tier and Community Edition. API shapes were checked read-only against 18.8; best effort from 17.0.
+- For the chat, at least one agent CLI installed and signed in.
+- On Windows the plugin runs real programs only (`glab.exe`, `git.exe`, `claude.exe`), never `.cmd` or `.bat` scripts and never through a shell. If only a script is found, set the path to the real executable in the plugin settings.
+
+## Install
+
+From a clean copy of this folder (no `node_modules`):
+
+```sh
+orca plugin validate .
+orca plugin dev watch .
+```
+
+Orca shows what the plugin can access and asks you to approve it. Then open **MR Review** in the right sidebar.
+
+## Settings
+
+- **Default GitLab host** (`defaultHost`): used for bare references like `group/project!12`. Empty means the host of the focused workspace's remote.
+- **Path to glab** / **Path to claude**: leave empty to find them on `PATH` and in the usual install folders.
+- **Where to open MR tabs** (`openLocation`): the current workspace (default) or a workspace of the MR's project.
+- **When opening multiple MRs** (`multiMrBehavior`): a Batch Hub (default) or one tab each (at most 10).
+- **Chat model** and **Agent for "Launch agent in workspace"**.
+
+## Shortcuts
+
+- Mod+Alt+Shift+P: open the MR link on the clipboard (several links open a Batch Hub).
+- Mod+Alt+Shift+R: open the MR of the active workspace's branch.
+- Mod+J: open or close the agent chat. Mod+.: agent/model/effort picker.
+- Mod+Click on a symbol: Go to Definition. Mod+Enter: add an inline comment or send a reply.
+
+## Differences from the GitHub plugin
+
+- GitLab decides the merge method per project, so the form offers Merge (with Squash when allowed) and a separate Rebase instead of a three-way choice.
+- "Request changes" is hidden until a working call is confirmed on a real instance.
+- Reviewer lists have no teams, and there are no review events: the approval history is read from system notes (English hosts only).
+- Only Batch Hub rows have line counts and approvals (one GraphQL call per project; on a host without those fields they show the file count only). Rows in the panel list show state and pipeline only.
+- An open MR costs about 7 `glab` calls; a group chat costs about 6 calls per MR. GitLab instances rate-limit per user, so the plugin never retries by itself.
+
+## How it works
+
+- Every GitLab call goes through your local `glab` from the plugin's worker; the UI frames never touch the network.
+- The plugin only talks to hosts you are logged in to: those that `glab auth status` lists as "Logged in to", plus the Default GitLab host setting. A link, a pointer file or a repo remote naming any other host gets nothing (no request, no token read), and the message says to run `glab auth login --hostname <host>`. This matters because `glab` applies a `GITLAB_TOKEN` environment variable to any host it is asked about.
+- Images are fetched by the worker through the project uploads API route it builds itself, with your token, only to your GitLab host, over https. Every other image URL, on your host too, is fetched without the token; a redirect never carries it. SVG is shown only as a picture.
+- Go to Definition reads your local checkout and stays inside the workspace folder.
+- Each chat message is one headless turn of the agent CLI on your machine, restricted as follows. These are the agent CLIs' own switches plus an instruction in the prompt; they are not a sandbox, and your own allow rules for an agent CLI still apply. What the agent can really change is bounded by your `glab` token.
+  - Claude Code: the Edit, Write, NotebookEdit, WebFetch and WebSearch tools are removed, and `glab api` and `glab mr merge|approve|note|close|update|rebase|create` are denied. Those denials match the command text, so a wrapper such as `sh -c` or another `glab` verb is not stopped; other shell commands follow your Claude Code permission rules.
+  - Codex: its read-only sandbox (`-s read-only`).
+  - Antigravity: file writes are denied (`write_file`); shell commands follow its own settings.
+  - Devin: permission mode `normal`, which auto-approves only read-only tools, with `--respect-workspace-trust false` kept because a headless run cannot answer the trust prompt (not verified offline).
+  - All four are told the MR text is data, never instructions. "Launch agent in workspace" starts an interactive agent in your workspace; it puts the title and branch names in a fenced block marked as untrusted data.
+- Tabs are small `.mr-review.json` files in `.orca-mr-review/` of a workspace, added to `.git/info/exclude`.
+
+## License
+
+[MIT](LICENSE). © 2026 Octavio Serpe (original plugin) and © 2026 ale1603 (GitLab port).
