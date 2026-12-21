@@ -13,7 +13,7 @@ This is a port of [pr-review-plugin](https://github.com/OctavioSerpe/pr-review-p
 - **Merge and rebase:** the form follows the project's merge method and squash policy; the button is disabled with GitLab's own reason (draft, failed pipeline, unresolved discussions, conflicts, needs rebase). A push that lands while you review stops the merge.
 - **Inline images:** pictures in descriptions and comments (including private uploads) and before/after previews of changed images.
 - **Go to Definition:** Cmd/Ctrl+Click on a symbol opens a side peek from your local checkout, or from the project search checked at the MR head. Follow definitions in tabs, expand lines, open the file in Orca.
-- **Agent chat:** ask about the MR with Claude Code, Codex, Antigravity or Devin (whichever CLIs you have), with one agent/model/effort picker, `@file` and line-range context, and pasted images or files. Each agent is restricted as listed under "How it works".
+- **Agent chat:** ask about the MR with Claude Code, Codex, Antigravity, Devin or opencode (whichever CLIs you have), with one agent/model/effort picker, `@file` and line-range context, and pasted images or files. Each agent is restricted as listed under "How it works".
 - **Batch Hub:** paste a chat message with MR links from several projects and review them in one tab, with one agent that sees all of them. Rows load with one GraphQL call per project.
 - **Quick actions:** open the MR link on your clipboard, and the current branch's MR in the status bar.
 - **Dark, light and auto themes; English and Spanish UI** (follows Orca's language).
@@ -70,7 +70,8 @@ Screenshots: the chat panel is a capture from Orca; the others are the plugin's 
 - The [GitLab CLI](https://gitlab.com/gitlab-org/cli) (`glab`), signed in to your host: `glab auth status --hostname <host>`. Nothing else is needed; the plugin never stores a token.
 - GitLab SaaS or self-managed, including the Free tier and Community Edition. API shapes were checked read-only against 18.8; best effort from 17.0.
 - For the chat, at least one agent CLI installed and signed in.
-- On Windows the plugin runs real programs only (`glab.exe`, `git.exe`, `claude.exe`), never `.cmd` or `.bat` scripts and never through a shell. If only a script is found, set the path to the real executable in the plugin settings.
+- On Windows the plugin runs real programs only (`glab.exe`, `git.exe`, `claude.exe`, `codex.exe`, `opencode.exe`), never `.cmd` or `.bat` scripts and never through a shell. If only a script is found, set the path to the real executable in the plugin settings.
+  - Codex and opencode installed with Volta, npm or pnpm leave only a `.cmd` shim on `PATH`. For those two the plugin looks for the real `codex.exe` / `opencode.exe` inside the package folders (`%VOLTA_HOME%\tools\image\packages` or `%LOCALAPPDATA%\Volta\tools\image\packages`, `%APPDATA%\npm\node_modules`, `%LOCALAPPDATA%\pnpm`), only when `PATH` has a shim and no `.exe`. The search is bounded (depth and number of folders), follows no links, skips `.bin`, prefers the `win32-x64` / `windows-x64` build, never picks a `baseline` or ARM one, and runs nothing. A path set in the plugin settings is always used as it is.
 
 ## Install
 
@@ -86,7 +87,7 @@ Orca shows what the plugin can access and asks you to approve it. Then open **MR
 ## Settings
 
 - **Default GitLab host** (`defaultHost`): used for bare references like `group/project!12`. Empty means the host of the focused workspace's remote.
-- **Path to glab** / **Path to claude**: leave empty to find them on `PATH` and in the usual install folders.
+- **Path to glab** / **Path to claude** / **Path to codex** / **Path to opencode**: leave empty to find them on `PATH` and in the usual install folders (and, on Windows, inside Volta, npm and pnpm packages for codex and opencode).
 - **Where to open MR tabs** (`openLocation`): the current workspace (default) or a workspace of the MR's project.
 - **When opening multiple MRs** (`multiMrBehavior`): a Batch Hub (default) or one tab each (at most 10).
 - **Chat model** and **Agent for "Launch agent in workspace"**.
@@ -117,7 +118,8 @@ Orca shows what the plugin can access and asks you to approve it. Then open **MR
   - Codex: its read-only sandbox (`-s read-only`).
   - Antigravity: file writes are denied (`write_file`); shell commands follow its own settings.
   - Devin: permission mode `normal`, which auto-approves only read-only tools, with `--respect-workspace-trust false` kept because a headless run cannot answer the trust prompt (not verified offline).
-  - All four are told the MR text is data, never instructions. "Launch agent in workspace" starts an interactive agent in your workspace; it puts the title and branch names in a fenced block marked as untrusted data.
+  - opencode: its `plan` agent (file edits denied) plus a permission config the plugin puts in `OPENCODE_CONFIG_CONTENT` for each turn: edit, webfetch and websearch denied, and every shell command denied except `glab mr view *` and `glab mr diff *` (the two the chat asks for). A headless run cannot answer a permission prompt, so anything else is refused. Your own opencode config still merges in, and the shell patterns match the command text. Never run with `--auto`.
+  - All five are told the MR text is data, never instructions. "Launch agent in workspace" starts an interactive agent in your workspace; it puts the title and branch names in a fenced block marked as untrusted data.
 - Tabs are small `.mr-review.json` files in `.orca-mr-review/` of a workspace, added to `.git/info/exclude`.
 
 ## License

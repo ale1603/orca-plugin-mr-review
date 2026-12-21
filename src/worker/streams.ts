@@ -6,6 +6,7 @@
 //   codex   `exec --json` (JSONL: thread.started, item.started/completed, turn.completed/failed)
 //   agy     `--output-format stream-json` (init, step_update with text_delta, result)
 //   devin   `-p`: plain text on stdout
+//   opencode `run --format json` (JSONL: step_start, text, tool_use, step_finish, error)
 
 import { t } from '../shared/i18n.ts'
 
@@ -14,7 +15,7 @@ export type StreamEvent =
   | { kind: 'model'; model: string }
   | { kind: 'delta'; text: string }
   | { kind: 'activity'; label: string }
-  | { kind: 'result'; text: string; isError: boolean; sessionId: string | null }
+  | { kind: 'result'; text: string; isError: boolean; sessionId: string | null; /** An error the parser only inferred (the stream just stopped): stderr, when it has text, says more. */ soft?: boolean }
 
 export interface StreamParser {
   push(chunk: string): StreamEvent[]
@@ -24,7 +25,7 @@ export interface StreamParser {
 type Json = Record<string, unknown>
 
 function basename(p: string): string {
-  const parts = p.split('/')
+  const parts = p.split(/[\\/]/)
   return parts[parts.length - 1] || p
 }
 
@@ -35,23 +36,32 @@ function clip(value: string, max: number): string {
 
 const str = (value: unknown): string => (typeof value === 'string' ? value : '')
 
-/** A short label for a Claude Code tool call, shown while the agent works. */
+/** A short label for a tool call (Claude Code's names, and opencode's lowercase ones), shown while the agent works. */
 export function activityLabel(name: string, input: unknown): string {
   const args = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>
   const s = (key: string) => str(args[key])
   switch (name) {
     case 'Read':
-      return t('st.reading', { file: basename(s('file_path')) || t('st.file') })
+    case 'read':
+      return t('st.reading', { file: basename(s('file_path') || s('filePath')) || t('st.file') })
     case 'Grep':
+    case 'grep':
       return t('st.searching', { q: clip(s('pattern'), 40) })
     case 'Glob':
+    case 'glob':
       return t('st.findingFiles', { q: clip(s('pattern'), 40) })
     case 'Bash':
+    case 'bash':
       return t('st.running', { cmd: clip(s('command'), 60) })
     case 'WebFetch':
     case 'WebSearch':
+    case 'webfetch':
+    case 'websearch':
       return t('st.lookingUp', { q: clip(s('url') || s('query'), 50) })
+    case 'list':
+      return t('st.exploring')
     case 'Task':
+    case 'task':
     case 'Agent':
       return t('st.subagent', { task: clip(s('description'), 50) })
     default:
@@ -321,6 +331,62 @@ export function createAgyParser(): StreamParser {
       })
     }
   })
+}
+
+// ---------------------------------------------------------------------------------------------
+// opencode
+
+/** The message of an opencode `error` event: its shape is not documented, so every place it may sit is tried. */
+function opencodeError(obj: Json): string {
+  const error = obj.error
+  if (typeof error === 'string') return error
+  const e = (error && typeof error === 'object' ? error : {}) as Json
+  const data = (e.data && typeof e.data === 'object' ? e.data : {}) as Json
+  return str(data.message) || str(e.message) || str(e.name) || str(obj.message) || t('st.opencodeError')
+}
+
+/** `opencode run --format json`: whole text parts, one tool_use per finished call. A step that ends
+ *  in `tool-calls` has another one after it; the turn is over at the step that ends in `stop`. A
+ *  stream that ends without one is an error (`soft`: stderr, when there is any, says more). */
+export function createOpencodeParser(): StreamParser {
+  const text = textJoiner()
+  let session: string | null = null
+  let stopped = false
+  let lastError: string | null = null
+  return jsonLines(
+    (obj, out) => {
+      // The turn's own session is the first one seen; another one is a subagent's transcript.
+      const id = str(obj.sessionID)
+      if (id && !session) {
+        session = id
+        out.push({ kind: 'session', sessionId: id })
+      } else if (id && id !== session) return
+      const part = (obj.part ?? {}) as Json
+      switch (obj.type) {
+        case 'text':
+          text.breakNext()
+          text.emit(str(part.text), out)
+          return
+        case 'tool_use': {
+          const state = (part.state ?? {}) as Json
+          out.push({ kind: 'activity', label: activityLabel(str(part.tool), state.input) })
+          return
+        }
+        case 'step_finish':
+          if (part.reason === 'stop') {
+            stopped = true
+            out.push({ kind: 'result', text: '', isError: false, sessionId: session })
+          }
+          return
+        case 'error':
+          lastError = opencodeError(obj)
+      }
+    },
+    (out) => {
+      if (stopped) return
+      out.push({ kind: 'result', text: lastError ?? t('st.opencodeNoAnswer'), isError: true, sessionId: session, ...(lastError ? {} : { soft: true }) })
+    }
+  )
 }
 
 // ---------------------------------------------------------------------------------------------

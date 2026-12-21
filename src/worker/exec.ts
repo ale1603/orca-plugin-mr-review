@@ -1,7 +1,7 @@
 // Running `glab`, `git` and `claude` from the worker. Always argv arrays through execFile/spawn,
 // never a shell, so nothing an MR, a repo name or a chat message contains is ever interpreted.
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
-import { access, constants, stat } from 'node:fs/promises'
+import { access, constants, readdir, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import path from 'node:path'
 import { t } from '../shared/i18n.ts'
@@ -35,7 +35,8 @@ export interface StreamingChild {
 export type Spawner = (
   file: string,
   args: readonly string[],
-  options: { cwd?: string }
+  /** `env` is added to the child's usual environment. */
+  options: { cwd?: string; env?: Record<string, string> }
 ) => StreamingChild
 
 /** A failed command, carrying a host error code so frames get a useful `code`. */
@@ -156,7 +157,7 @@ export const runFile: Runner = (file, args, options = {}) =>
 export const spawnFile: Spawner = (file, args, options) =>
   spawn(file, args, {
     cwd: options.cwd,
-    env: childEnv(),
+    env: { ...childEnv(), ...options.env },
     stdio: ['pipe', 'pipe', 'pipe'],
     windowsHide: true,
     shell: false
@@ -169,6 +170,8 @@ export interface ResolveEnv {
   dirs?: string[]
   /** Whether `file` is a runnable file. */
   isFile?: (file: string) => Promise<boolean>
+  /** Windows: where the real `<name>.exe` is when PATH only holds a `.cmd` shim of it. */
+  search?: (name: string) => Promise<string | null>
 }
 
 async function isExecutable(file: string, platform: string): Promise<boolean> {
@@ -228,6 +231,109 @@ export async function resolveBinary(name: string, override?: string | null, env:
       for (const e of WIN_SCRIPTS) if (await isFile(path.join(dir, `${name}${e}`))) script = path.join(dir, `${name}${e}`)
     }
   }
-  if (script) throw scriptOnly(name, script)
+  if (script) {
+    const real = await env.search?.(name)
+    if (real) {
+      if (!env.dirs) resolved.set(name, real)
+      return real
+    }
+    throw scriptOnly(name, script)
+  }
   throw new CommandError(t('w.binNotFound', { name, dirs: extraPathDirs(platform).join(', ') }), { code: 'unavailable' })
+}
+
+// ---------------------------------------------------------------------------------------------
+// JS tool managers (Volta, npm, pnpm) put a `.cmd` shim on PATH and keep the real program deep
+// inside the package. Asked only after PATH had a shim and no `.exe`.
+
+export interface VendorSearch {
+  platform?: string
+  env?: Record<string, string | undefined>
+  /** Folder entries, as `readdir(dir, { withFileTypes: true })` gives them (tests pass their own). */
+  list?: (dir: string) => Promise<{ name: string; isDirectory(): boolean; isSymbolicLink(): boolean }[]>
+  maxDepth?: number
+  maxDirs?: number
+}
+
+// Volta's codex.exe sits 11 folders below its packages folder.
+const VENDOR_DEPTH = 12
+const VENDOR_DIRS = 3000
+
+function vendorRoots(env: Record<string, string | undefined>): string[] {
+  const local = env.LOCALAPPDATA
+  const volta = env.VOLTA_HOME || (local ? path.join(local, 'Volta') : '')
+  return [
+    volta && path.join(volta, 'tools', 'image', 'packages'),
+    env.APPDATA && path.join(env.APPDATA, 'npm', 'node_modules'),
+    local && path.join(local, 'pnpm')
+  ].filter(Boolean) as string[]
+}
+
+const NOT_X64 = /baseline|(^|[^a-z0-9])(arm|arm64|aarch64)(?![a-z0-9])/
+
+/** 0 best; null: a build for another CPU or without AVX2 (judged on the part below the root). */
+function vendorRank(relative: string): number | null {
+  const p = relative.toLowerCase()
+  if (NOT_X64.test(p)) return null
+  if (/win32-x64|windows-x64/.test(p)) return 0
+  return /x64|x86_64/.test(p) ? 1 : 2
+}
+
+/** Breadth-first search for `<name>.exe` under the tool managers' install folders: bounded in depth
+ *  and in folders read, links never followed, `.bin` and pnpm's `store` skipped. The best-ranked match wins, the first
+ *  found among equals. Windows only; no shell, nothing is run. */
+export async function findVendoredExe(name: string, o: VendorSearch = {}): Promise<string | null> {
+  if ((o.platform ?? process.platform) !== 'win32') return null
+  const list = o.list ?? ((dir: string) => readdir(dir, { withFileTypes: true }))
+  const wanted = `${name}.exe`.toLowerCase()
+  const maxDepth = o.maxDepth ?? VENDOR_DEPTH
+  let left = o.maxDirs ?? VENDOR_DIRS
+  let best: { file: string; rank: number } | null = null
+  for (const root of vendorRoots(o.env ?? process.env)) {
+    let level = [root]
+    for (let depth = 0; level.length > 0 && depth <= maxDepth; depth++) {
+      const next: string[] = []
+      for (const dir of level) {
+        if (left-- <= 0) return best?.file ?? null
+        let entries
+        try {
+          entries = await list(dir)
+        } catch {
+          continue // not there, or not readable
+        }
+        for (const entry of entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {
+          if (entry.isSymbolicLink()) continue
+          const file = path.join(dir, entry.name)
+          if (entry.isDirectory()) {
+            // pnpm's content store holds every file of every package, tens of thousands of folders.
+            if (entry.name !== '.bin' && !(dir === root && entry.name === 'store')) next.push(file)
+          } else if (entry.name.toLowerCase() === wanted) {
+            const rank = vendorRank(path.relative(root, file))
+            if (rank === 0) return file
+            if (rank !== null && (!best || rank < best.rank)) best = { file, rank }
+          }
+        }
+      }
+      level = next
+    }
+  }
+  return best?.file ?? null
+}
+
+/** Wraps a search so that one which found nothing is not repeated for `ttlMs`: a miss reads thousands
+ *  of folders (seconds), and the chat asks for the binary on every message. */
+export function rememberMisses(
+  search: (name: string) => Promise<string | null>,
+  ttlMs = 5 * 60_000,
+  now: () => number = Date.now
+): (name: string) => Promise<string | null> {
+  const missed = new Map<string, number>()
+  return async (name) => {
+    const at = missed.get(name)
+    if (at !== undefined && now() - at < ttlMs) return null
+    const found = await search(name)
+    if (found) missed.delete(name)
+    else missed.set(name, now())
+    return found
+  }
 }

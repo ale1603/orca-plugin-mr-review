@@ -1,6 +1,6 @@
 // Images and text files the user attached to a chat message. Images go to a private folder under
 // the system temp dir, one folder per message, so each agent CLI can open them by path (Codex also
-// gets them with `-i`). Text files go into the prompt itself, which works the same for every agent.
+// gets them with `-i`, opencode with `--file`). Text files go into the prompt itself, which works the same for every agent.
 // Folders older than a day are swept on start, before each save and every few hours.
 import { randomUUID } from 'node:crypto'
 import { lstat, mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises'
@@ -98,12 +98,13 @@ export async function sweepUploads(root = uploadsRoot(), maxAgeMs = UPLOAD_MAX_A
   return removed
 }
 
-/** How each agent opens an image path (all four were checked with a real run). */
+/** How each agent opens an image path (the first four were checked with a real run). */
 const HOW_TO_SEE: Record<AgentId, string> = {
   claude: 'Open each path with the Read tool, which shows images.',
   codex: 'They are attached to this message as images; the paths are the same files.',
   agy: 'Open each path with the read_file tool, which shows images.',
-  devin: 'Open each path with your file reading tool, which shows images.'
+  devin: 'Open each path with your file reading tool, which shows images.',
+  opencode: 'They are attached to this message as images; the paths are the same files.'
 }
 
 const TEXT_PROMPT_BUDGET = 120_000

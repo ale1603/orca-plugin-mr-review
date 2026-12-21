@@ -120,10 +120,10 @@ Description and note Markdown use project-relative `/uploads/<secret>/<file>` li
 - Clipboard command, status bar item and shortcuts keep their ids (renamed `mr-review.*`) and keybindings.
 
 ### 6.9 Agent chat
-Prompts say "GitLab merge request", name MRs as `<path>!<iid>`, and tell the agent to use `glab mr view <iid> --repo <path> --comments` and `glab mr diff <iid> --repo <path>`, and `glab mr checkout` for "Launch agent in workspace". Chat keys, history storage and attachments are unchanged except for the renamed key shape. Agent CLIs stay read-only as upstream.
+Prompts say "GitLab merge request", name MRs as `<path>!<iid>`, and tell the agent to use `glab mr view <iid> --repo <path> --comments` and `glab mr diff <iid> --repo <path>`, and `glab mr checkout` for "Launch agent in workspace". Chat keys, history storage and attachments are unchanged except for the renamed key shape. Agent CLIs stay read-only as upstream; opencode is the fifth (plan agent plus a permission config in `OPENCODE_CONFIG_CONTENT`), and on Windows a Volta, npm or pnpm install of codex or opencode is traced from its `.cmd` shim to the real `.exe` by a bounded search.
 
 ### 6.10 Settings and manifest
-Plugin id `mr-review`, name "MR Review", panel and editor ids renamed. Settings: `glabPath` (replaces `ghPath`), `defaultHost`, `claudePath`, `chatModel`, `openLocation`, `multiMrBehavior`, launch-agent choice. README, cover and screenshots are regenerated from fake data (acme repos); upstream's images are not shipped.
+Plugin id `mr-review`, name "MR Review", panel and editor ids renamed. Settings: `glabPath` (replaces `ghPath`), `defaultHost`, `claudePath`, `codexPath`, `opencodePath`, `chatModel`, `openLocation`, `multiMrBehavior`, launch-agent choice. README, cover and screenshots are regenerated from fake data (acme repos); upstream's images are not shipped.
 
 ## 7. Delivery order (all in scope, built as vertical slices)
 

@@ -1,5 +1,5 @@
-// The agent chat beside an MR: one headless CLI turn per message (Claude, Codex, Antigravity or
-// Devin, see agents.ts), history in orca.storage, streaming to frames with coalesced posts.
+// The agent chat beside an MR: one headless CLI turn per message (Claude, Codex, Antigravity, Devin
+// or opencode, see agents.ts), history in orca.storage, streaming to frames with coalesced posts.
 import { randomUUID } from 'node:crypto'
 import { attachmentLabel, isUpload, toUpload } from '../shared/attach.ts'
 import { sizeText } from '../shared/diff.ts'
@@ -374,6 +374,8 @@ interface Run {
   sessionId: string | null
   stderr: string
   resultError: string | null
+  /** `resultError` was inferred from the stream just ending, so stderr's text is the better detail. */
+  resultSoft: boolean
   by: AgentStamp
   /** The model the CLI said it runs, when the user left it on Default. */
   reportedModel: string | null
@@ -605,6 +607,7 @@ export class ChatManager {
       sessionId: null,
       stderr: '',
       resultError: null,
+      resultSoft: false,
       by,
       reportedModel: null
     }
@@ -650,7 +653,7 @@ export class ChatManager {
       const parser = plan.parser()
       let child: StreamingChild
       try {
-        child = this.deps.spawn(bin, plan.args, { cwd: context.cwd ?? context.fallbackCwd })
+        child = this.deps.spawn(bin, plan.args, { cwd: context.cwd ?? context.fallbackCwd, ...(plan.env ? { env: plan.env } : {}) })
       } catch (error) {
         void this.finish(run, history, 'error', t('w.chatStartFailed', { agent: spec.label, error: (error as Error).message }), null)
         return
@@ -670,8 +673,10 @@ export class ChatManager {
             this.schedule(run)
           } else if (event.kind === 'result') {
             if (event.sessionId) run.sessionId = event.sessionId
-            if (event.isError) run.resultError = event.text || t('w.agentError')
-            else if (!run.text && event.text) {
+            if (event.isError) {
+              run.resultError = event.text || t('w.agentError')
+              run.resultSoft = event.soft === true
+            } else if (!run.text && event.text) {
               run.text = event.text
               run.pending += event.text
             }
@@ -712,7 +717,8 @@ export class ChatManager {
             return
           }
         }
-        const detail = () => run.resultError ?? (lastLines(run.stderr) || t('w.exitCode', { bin: spec.bin, code: String(code) }))
+        const detail = () =>
+          (run.resultSoft ? lastLines(run.stderr) || run.resultError : run.resultError) ?? (lastLines(run.stderr) || t('w.exitCode', { bin: spec.bin, code: String(code) }))
         if (failed && !run.text) {
           void this.finish(run, history, 'error', detail(), null)
           return

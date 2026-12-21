@@ -27,7 +27,7 @@ import {
 let gradientSeq = 0
 
 /** Agent marks (24×24): Claude's starburst, an OpenAI-style knot for Codex, a gradient "A" for
- *  Antigravity and a ring mark for Devin. */
+ *  Antigravity, a ring mark for Devin and a terminal-style square (opencode's block mark) for opencode. */
 function glyphSvg(agent: AgentId, size: number): string {
   const open = `<svg viewBox="0 0 24 24" width="${size}" height="${size}" focusable="false" aria-hidden="true">`
   switch (agent) {
@@ -60,6 +60,8 @@ function glyphSvg(agent: AgentId, size: number): string {
         `<path d="M8.2 15.2h7.6" stroke="url(#${id})" stroke-width="2.6" stroke-linecap="round"/></svg>`
       )
     }
+    case 'opencode':
+      return `${open}<rect x="4.5" y="3.5" width="15" height="17" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/><rect x="9" y="8.5" width="6" height="7" fill="currentColor" opacity=".55"/></svg>`
     case 'devin':
       return `${open}<circle cx="12" cy="12" r="7.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M5.4 18.6 18.6 5.4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`
   }

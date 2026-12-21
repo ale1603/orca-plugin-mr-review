@@ -105,6 +105,24 @@
         "maxLength": 500
       },
       {
+        "key": "codexPath",
+        "title": "Path to codex",
+        "description": "Leave empty to find the Codex CLI on PATH or in the usual install folders. On Windows, a Volta, npm or pnpm install is found by itself; set the full path to codex.exe only if it is not.",
+        "type": "string",
+        "default": "",
+        "placeholder": "C:\\Tools\\codex.exe",
+        "maxLength": 500
+      },
+      {
+        "key": "opencodePath",
+        "title": "Path to opencode",
+        "description": "Leave empty to find the opencode CLI on PATH or in the usual install folders. On Windows, a Volta, npm or pnpm install is found by itself; set the full path to opencode.exe only if it is not.",
+        "type": "string",
+        "default": "",
+        "placeholder": "C:\\Tools\\opencode.exe",
+        "maxLength": 500
+      },
+      {
         "key": "chatModel",
         "title": "Chat model",
         "description": "Optional model alias or id passed to `claude --model` for the MR chat (empty: Claude Code's default).",

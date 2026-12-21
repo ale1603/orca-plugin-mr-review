@@ -61,6 +61,7 @@ test('text files go into the prompt fenced; images are listed by path with how t
   assert.ok(claude.includes('Read tool'))
   assert.ok(uploadParts([], images, 'codex').join('\n').includes('attached to this message'))
   assert.ok(uploadParts([], images, 'agy').join('\n').includes('read_file'))
+  assert.ok(uploadParts([], images, 'opencode').join('\n').includes('attached to this message'))
   assert.ok(uploadParts([], { ...images, paths: ['/t/1/1-a.png'], names: ['a.png'] }, 'devin').join('\n').includes('## Image the user attached'))
   const ts = uploadParts([{ kind: 'text', path: 'a.ts', code: 'const a = 1 // ```' }], null, 'claude')
   assert.equal(ts[1], '````ts', 'a longer fence when the content has one')

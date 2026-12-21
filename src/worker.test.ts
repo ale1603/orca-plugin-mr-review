@@ -52,6 +52,7 @@ interface FakeChild extends StreamingChild {
   file: string
   args: string[]
   cwd?: string
+  env?: Record<string, string>
   killedWith: string | null
 }
 
@@ -72,6 +73,7 @@ function fakeSpawner(script: (child: FakeChild, emit: (line: string) => void, cl
       file,
       args: [...args],
       cwd: options.cwd,
+      env: options.env,
       killedWith: null,
       stdout: stdout as unknown as FakeChild['stdout'],
       stderr: stderr as unknown as FakeChild['stderr'],
@@ -123,6 +125,8 @@ function worker(
     host?: MockHost
     script?: Parameters<typeof fakeSpawner>[0]
     missing?: string[]
+    /** Every binary lookup: the name, the path setting given and whether a `.cmd` shim may be traced. */
+    lookups?: [string, string | null | undefined, boolean][]
     statusBar?: boolean
     platform?: string
     /** Every `glab`/`git` call takes this long (and gets start and end ticks). */
@@ -141,7 +145,8 @@ function worker(
       activateWith(orca, {
         run: runner.run,
         spawn: spawner.spawn,
-        resolve: async (name) => {
+        resolve: async (name, override, env) => {
+          options.lookups?.push([name, override, Boolean(env?.search)])
           if (options.missing?.includes(name)) throw new Error(`No se encontró ${name}.`)
           return `/fake/bin/${name}`
         },
@@ -633,8 +638,9 @@ const WS_PATH = path.join(WS_ROOT, 'demo')
 const OTHER_PATH = path.join(WS_ROOT, 'other')
 const WS_ID = `repo-1::${WS_PATH}`
 
-function workspaceHost(extra: Record<string, unknown> = {}, wsPath = WS_PATH, wsId = WS_ID) {
+function workspaceHost(extra: Record<string, unknown> = {}, wsPath = WS_PATH, wsId = WS_ID, settings?: Record<string, string>) {
   return mockHost({
+    ...(settings ? { settings } : {}),
     results: {
       'workspace.readContext': { workspaceId: wsId, branch: 'feat', displayName: 'demo', terminals: [] },
       'workspace.list': {
@@ -1071,7 +1077,8 @@ test('chat.agents lists the CLIs found on the host; chat.models asks each CLI', 
     ['claude', 'Claude', true],
     ['codex', 'Codex', true],
     ['agy', 'Antigravity', true],
-    ['devin', 'Devin', false]
+    ['devin', 'Devin', false],
+    ['opencode', 'opencode', true]
   ])
   const codex = await mounted.request('chat.models', { agent: 'codex' })
   assert.deepEqual(codex.models, [{ id: 'gpt-6.2-sol', label: 'GPT-6.2-Sol', efforts: ['low', 'high'] }])
@@ -1083,6 +1090,84 @@ test('chat.agents lists the CLIs found on the host; chat.models asks each CLI', 
   assert.ok(devin.error?.includes('devin'))
   await assert.rejects(mounted.request('chat.models', { agent: 'gemini' as never }), hasCode('invalid_params'))
   await mounted.deactivate()
+})
+
+test('the path settings reach the lookup of claude, codex and opencode; only the last two may trace a .cmd shim', async () => {
+  const lookups: [string, string | null | undefined, boolean][] = []
+  const w = worker([], { host: workspaceHost({}, WS_PATH, WS_ID, { codexPath: ' C:\\Tools\\codex.exe ', opencodePath: 'C:\\Tools\\opencode.exe', claudePath: 'C:\\Tools\\claude.exe' }), lookups })
+  const mounted = await w.mount()
+  await mounted.request('chat.agents', { refresh: true })
+  const byName = Object.fromEntries(lookups.map(([name, override, search]) => [name, [override, search]]))
+  assert.deepEqual(byName.claude, ['C:\\Tools\\claude.exe', false])
+  assert.deepEqual(byName.codex, ['C:\\Tools\\codex.exe', true])
+  assert.deepEqual(byName.opencode, ['C:\\Tools\\opencode.exe', true])
+  assert.deepEqual([byName.agy, byName.devin], [[null, false], [null, false]], 'the others look as they always did')
+  await mounted.deactivate()
+})
+
+const OPENCODE_TURN = [
+  '{"type":"step_start","timestamp":1,"sessionID":"ses_a","part":{"id":"prt_1","messageID":"msg_1","sessionID":"ses_a","type":"step-start"}}',
+  '{"type":"tool_use","timestamp":2,"sessionID":"ses_a","part":{"id":"prt_2","messageID":"msg_1","sessionID":"ses_a","type":"tool","tool":"read","state":{"status":"completed","input":{"filePath":"/repo/a.txt"},"title":"a","output":"o"}}}',
+  '{"type":"step_finish","timestamp":3,"sessionID":"ses_a","part":{"id":"prt_3","messageID":"msg_1","sessionID":"ses_a","type":"step-finish","reason":"tool-calls","tokens":{"total":3,"input":1,"output":2,"reasoning":0,"cache":{"write":0,"read":0}},"cost":0}}',
+  '{"type":"step_start","timestamp":4,"sessionID":"ses_a","part":{"id":"prt_4","messageID":"msg_2","sessionID":"ses_a","type":"step-start"}}',
+  '{"type":"text","timestamp":5,"sessionID":"ses_a","part":{"id":"prt_5","messageID":"msg_2","sessionID":"ses_a","type":"text","text":"El MR cambia a.txt.","time":{"start":4,"end":5}}}',
+  '{"type":"step_finish","timestamp":6,"sessionID":"ses_a","part":{"id":"prt_6","messageID":"msg_2","sessionID":"ses_a","type":"step-finish","reason":"stop","tokens":{"total":3,"input":1,"output":2,"reasoning":0,"cache":{"write":0,"read":0}},"cost":0}}'
+]
+
+test('an opencode chat turn answers read-only, keeps its session and resumes it', async () => {
+  const w = worker([...MR_ROUTES, ...gitRoutes(), [/^opencode models --pure$/, '[claude-mem] noise\nopencode/big-pickle\n']], {
+    host: workspaceHost(),
+    script: (_child, emit, close) => {
+      for (const line of OPENCODE_TURN) emit(line)
+      close(0)
+    }
+  })
+  const mounted = await w.mount()
+  const lastDone = () => mounted.posts.filter((p) => p.event === 'chat.done').at(-1)?.payload as { message: { text: string; status: string; by?: { label: string } }; sessionId: string }
+  const models = await mounted.request('chat.models', { agent: 'opencode' })
+  assert.deepEqual([models.models, models.source], [[{ id: 'opencode/big-pickle', label: 'opencode/big-pickle', efforts: [] }], 'cli'])
+
+  const sent = await mounted.request('chat.send', { repo: REPO, number: 7, text: 'Resumí', agent: { agent: 'opencode', model: 'opencode/big-pickle', effort: 'high' } })
+  assert.equal(sent.by.label, 'opencode · opencode/big-pickle', 'no effort: it has no such setting')
+  await until(() => mounted.posts.some((p) => p.event === 'chat.done'))
+  const first = w.spawner.children[0]
+  assert.equal(first.file, '/fake/bin/opencode')
+  assert.deepEqual(first.args, ['run', '--pure', '--agent', 'plan', '--format', 'json', '--model', 'opencode/big-pickle'])
+  assert.ok(first.input.startsWith('You are a code-review assistant') && first.input.includes('# Merge request context'), 'instructions and context on stdin')
+  const config = JSON.parse(first.env?.OPENCODE_CONFIG_CONTENT ?? '{}')
+  assert.deepEqual([config.permission.edit, config.permission.bash['*']], ['deny', 'deny'])
+  assert.deepEqual([lastDone().message.text, lastDone().message.status, lastDone().sessionId], ['El MR cambia a.txt.', 'done', 'ses_a'])
+  assert.ok(mounted.posts.some((p) => p.event === 'chat.delta' && (p.payload as { activity?: string }).activity === 'Leyendo a.txt'))
+  const history = await mounted.request('chat.history', { repo: REPO, number: 7 })
+  assert.deepEqual([history.agent, history.sessionId], ['opencode', 'ses_a'])
+
+  await mounted.request('chat.send', { repo: REPO, number: 7, text: 'Más detalle', agent: { agent: 'opencode', model: 'opencode/big-pickle', effort: null } })
+  await until(() => mounted.posts.filter((p) => p.event === 'chat.done').length === 2)
+  const second = w.spawner.children[1]
+  assert.deepEqual(second.args.slice(-2), ['--session', 'ses_a'])
+  assert.equal(second.input.trim(), 'Más detalle', 'a resumed session gets the question only')
+  assert.equal(second.env?.OPENCODE_CONFIG_CONTENT, first.env?.OPENCODE_CONFIG_CONTENT)
+  await mounted.deactivate()
+})
+
+test('an opencode turn that dies says why: its stderr, or that it ended without an answer', async () => {
+  const stderr = (text: string) => (child: FakeChild) => (child.stderr as unknown as EventEmitter).emit('data', text)
+  const run = async (script: (child: FakeChild, emit: (line: string) => void, close: (code: number) => void) => void) => {
+    const w = worker([...MR_ROUTES, ...gitRoutes()], { host: workspaceHost(), script })
+    const mounted = await w.mount()
+    await mounted.request('chat.send', { repo: REPO, number: 7, text: 'hola', agent: { agent: 'opencode', model: null, effort: null } })
+    await until(() => mounted.posts.some((p) => p.event === 'chat.error'))
+    const error = (mounted.posts.find((p) => p.event === 'chat.error')?.payload as { error: string }).error
+    await mounted.deactivate()
+    return error
+  }
+  assert.ok((await run((child, _emit, close) => (stderr('Error: model not found\n')(child), close(1)))).includes('model not found'), 'stderr explains a crash')
+  assert.equal(await run((_c, _e, close) => close(0)), 'opencode terminó sin dar una respuesta.', 'a clean exit with no answer')
+  assert.equal(
+    await run((_c, emit, close) => (emit('{"type":"error","timestamp":1,"sessionID":"ses_a","error":{"name":"APIError","data":{"message":"quota exceeded"}}}'), close(1))),
+    'quota exceeded',
+    'an error event beats the exit code'
+  )
 })
 
 test('chat.send runs the picked agent, stamps who answered and recaps the chat when the agent changes', async () => {

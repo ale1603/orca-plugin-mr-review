@@ -89,7 +89,7 @@ declare module 'node:fs/promises' {
   export function readdir(
     path: string,
     options: { withFileTypes: true }
-  ): Promise<{ name: string; isDirectory(): boolean; isFile(): boolean }[]>
+  ): Promise<{ name: string; isDirectory(): boolean; isFile(): boolean; isSymbolicLink(): boolean }[]>
   export function readdir(path: string): Promise<string[]>
   export function mkdtemp(prefix: string): Promise<string>
   export function rm(path: string, options?: { recursive?: boolean; force?: boolean }): Promise<void>

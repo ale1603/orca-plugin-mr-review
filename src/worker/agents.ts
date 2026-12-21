@@ -18,11 +18,15 @@
 //            session id in print mode, so every turn carries the conversation; models:
 //            `devin models list --format json`, effort lives in the model id; attached images:
 //            their paths in the prompt, which it opens on its own)
+//   opencode run --pure --agent plan --format json --model <provider/model> --session <id> --file=<image>
+//           (prompt on stdin, JSON lines out; read-only by the plan agent plus a permission config in
+//            OPENCODE_CONFIG_CONTENT, see OPENCODE_READONLY_CONFIG; no effort flag; models:
+//            `opencode models --pure`; attached images: --file, so the CLI reads them itself)
 import type { AgentId, AgentInfo, AgentModel } from '../protocol.ts'
 import type { Runner } from './exec.ts'
-import { createAgyParser, createCodexParser, createStreamParser, createTextParser, type StreamParser } from './streams.ts'
+import { createAgyParser, createCodexParser, createOpencodeParser, createStreamParser, createTextParser, type StreamParser } from './streams.ts'
 
-export const AGENT_IDS: readonly AgentId[] = ['claude', 'codex', 'agy', 'devin']
+export const AGENT_IDS: readonly AgentId[] = ['claude', 'codex', 'agy', 'devin', 'opencode']
 
 /** Effort levels in order, as the CLIs spell them. */
 export const EFFORT_ORDER = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const
@@ -44,7 +48,8 @@ export const AGENTS: Record<AgentId, AgentSpec> = {
   claude: { id: 'claude', label: 'Claude', bin: 'claude', orcaAgent: 'claude', efforts: ['low', 'medium', 'high', 'xhigh', 'max'], resumable: true },
   codex: { id: 'codex', label: 'Codex', bin: 'codex', orcaAgent: 'codex', efforts: ['low', 'medium', 'high', 'xhigh', 'max'], resumable: true },
   agy: { id: 'agy', label: 'Antigravity', bin: 'agy', orcaAgent: 'antigravity', efforts: ['low', 'medium', 'high', 'xhigh', 'max'], resumable: true },
-  devin: { id: 'devin', label: 'Devin', bin: 'devin', orcaAgent: 'devin', efforts: [], resumable: false }
+  devin: { id: 'devin', label: 'Devin', bin: 'devin', orcaAgent: 'devin', efforts: [], resumable: false },
+  opencode: { id: 'opencode', label: 'opencode', bin: 'opencode', orcaAgent: 'opencode', efforts: [], resumable: true }
 }
 
 export function isAgentId(value: unknown): value is AgentId {
@@ -160,6 +165,20 @@ export function parseDevinModels(json: string): CatalogModel[] {
   return out
 }
 
+/** `opencode models --pure`: one `provider/model` per line; anything else (a plugin's notice, a
+ *  blank) is not a model. */
+export function parseOpencodeModels(text: string): CatalogModel[] {
+  const seen = new Set<string>()
+  const out: CatalogModel[] = []
+  for (const line of text.split('\n')) {
+    const id = line.trim()
+    if (!/^[A-Za-z0-9._-]+\/\S+$/.test(id) || !isModelId(id) || seen.has(id)) continue
+    seen.add(id)
+    out.push({ id, label: id, efforts: [] })
+  }
+  return out
+}
+
 /** What the frame may see of a model (no internal variant map). */
 export function wireModel(m: CatalogModel): AgentModel {
   const out: AgentModel = { id: m.id, label: m.label, efforts: m.efforts }
@@ -229,11 +248,27 @@ export const CLAUDE_DENIED_TOOLS = [
 
 export const AGY_READONLY_SETTINGS = JSON.stringify({ permissions: { deny: ['write_file(*)'] } })
 
+/** Merged over the user's own opencode config for a chat turn (patterns match the command text and
+ *  the last matching rule wins, so the catch-all goes first). A headless run cannot answer an
+ *  "ask", so whatever is neither allowed nor listed here is refused too. The only commands let
+ *  through are the two `glab` reads the chat prompts name; git's log, show and diff are left out on
+ *  purpose, they can write files (`--output`). */
+export const OPENCODE_READONLY_CONFIG = JSON.stringify({
+  permission: {
+    edit: 'deny',
+    webfetch: 'deny',
+    websearch: 'deny',
+    bash: { '*': 'deny', 'glab mr view *': 'allow', 'glab mr diff *': 'allow' }
+  }
+})
+
 export interface TurnPlan {
   args: string[]
   /** Written to stdin, then closed. */
   input: string
   parser: () => StreamParser
+  /** Added to the child's environment (opencode takes its permissions there). */
+  env?: Record<string, string>
 }
 
 /** argv + stdin for one turn. `system` goes to Claude's system prompt; the others get it at the
@@ -289,6 +324,14 @@ export function planTurn(
       const args = ['-p', '--respect-workspace-trust', 'false', '--permission-mode', 'normal']
       if (o.model) args.push('--model', o.model)
       return { args, input: `${o.system}\n\n${o.prompt}`, parser: createTextParser }
+    }
+    case 'opencode': {
+      const args = ['run', '--pure', '--agent', 'plan', '--format', 'json']
+      if (o.model) args.push('--model', o.model)
+      if (o.resume) args.push('--session', o.resume)
+      // `--file=<path>`: the flag takes several values, so the `=` form keeps it off the next argument.
+      for (const path of images?.paths ?? []) args.push(`--file=${path}`)
+      return { args, input: first, parser: createOpencodeParser, env: { OPENCODE_CONFIG_CONTENT: OPENCODE_READONLY_CONFIG } }
     }
   }
 }
@@ -371,6 +414,10 @@ export class Catalogs {
       if (agent === 'agy') {
         const { stdout } = await this.deps.run(bin, ['models'], { timeoutMs: 45_000 })
         return { agent, models: parseAgyModels(stdout), source: 'cli' }
+      }
+      if (agent === 'opencode') {
+        const { stdout } = await this.deps.run(bin, ['models', '--pure'], { timeoutMs: 45_000 })
+        return { agent, models: parseOpencodeModels(stdout), source: 'cli' }
       }
       const { stdout } = await this.deps.run(bin, ['models', 'list', '--format', 'json'], { timeoutMs: 45_000 })
       return { agent, models: parseDevinModels(stdout), source: 'cli' }

@@ -29,7 +29,8 @@ const AGENTS: AgentInfo[] = [
   info('claude', 'Claude', false, ['low', 'medium', 'high', 'xhigh', 'max']),
   info('codex', 'Codex', true, ['low', 'medium', 'high', 'xhigh', 'max']),
   info('agy', 'Antigravity', true, ['low', 'medium', 'high', 'xhigh', 'max']),
-  info('devin', 'Devin', true, [])
+  info('devin', 'Devin', true, []),
+  info('opencode', 'opencode', true, [])
 ]
 
 const MODELS: Record<string, AgentModel[]> = {
@@ -57,6 +58,8 @@ test('stored agent prefs are sanitized: unknown agents, flag-like models and odd
     { agent: 'codex', model: { codex: 'gpt-6.2-sol' }, effort: { codex: 'high' } }
   )
   assert.equal(sanitizePrefs({ agent: 'gemini' }).agent, null)
+  const stored = sanitizePrefs({ agent: 'opencode', model: { opencode: 'opencode/big-pickle' }, effort: { opencode: 'high' } })
+  assert.deepEqual([stored.agent, stored.model.opencode], ['opencode', 'opencode/big-pickle'])
 })
 
 test('the choice falls back to an installed agent and keeps only efforts the model offers', () => {
@@ -120,9 +123,10 @@ test('the search covers every installed agent at once, best matches first', () =
 
 test('the rail walks installed agents only and wraps around', () => {
   assert.equal(railStep(AGENTS, 'codex', 1), 'agy')
-  assert.equal(railStep(AGENTS, 'devin', 1), 'codex', 'claude is not installed, so it is skipped')
-  assert.equal(railStep(AGENTS, 'codex', -1), 'devin')
-  assert.equal(railStep(ALL_INSTALLED, 'claude', -1), 'devin')
+  assert.equal(railStep(AGENTS, 'devin', 1), 'opencode')
+  assert.equal(railStep(AGENTS, 'opencode', 1), 'codex', 'claude is not installed, so it is skipped')
+  assert.equal(railStep(AGENTS, 'codex', -1), 'opencode')
+  assert.equal(railStep(ALL_INSTALLED, 'claude', -1), 'opencode')
   assert.equal(railStep(AGENTS, 'claude', 1), 'agy', 'from an agent off the rail it starts at the first')
   assert.equal(railStep(AGENTS.map((a) => ({ ...a, available: false })), 'codex', 1), 'codex')
 })

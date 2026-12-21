@@ -1,5 +1,5 @@
 // The plugin's worker: every GitLab call (through `glab`) and every agent call (Claude, Codex,
-// Antigravity or Devin CLIs) happens here, never in a frame. Frames ask with `orca.plugin.request`; chat text streams back
+// Antigravity, Devin or opencode CLIs) happens here, never in a frame. Frames ask with `orca.plugin.request`; chat text streams back
 // with `orca.panels.post`. A save restarts the worker, so anything that must last is in storage.
 import { tmpdir } from 'node:os'
 import type { OrcaWorkerApi } from 'orca/worker'
@@ -29,7 +29,7 @@ import { isLookupSymbol } from './shared/symbols.ts'
 import { AGENTS, Catalogs, isAgentId, isEffort, isModelId, wireModel } from './worker/agents.ts'
 import { ChatManager, launchPrompt } from './worker/chat.ts'
 import { findDefinitions, LocalSource, RemoteSource } from './worker/definition.ts'
-import { CommandError, resolveBinary, runFile, spawnFile, type Runner, type Spawner } from './worker/exec.ts'
+import { CommandError, findVendoredExe, rememberMisses, resolveBinary, runFile, spawnFile, type ResolveEnv, type Runner, type Spawner } from './worker/exec.ts'
 import { GitLab, HostRefusedError, contentsPath, markOutdated } from './worker/gitlab.ts'
 import { Media, MediaError, mimeForPath, type MediaDeps } from './worker/media.ts'
 import { writeBatchPointer, writePointer } from './worker/pointer.ts'
@@ -54,7 +54,7 @@ export interface WorkerDeps {
   run: Runner
   spawn: Spawner
   /** Overrides binary lookup (tests). */
-  resolve?: (name: string, override?: string | null) => Promise<string>
+  resolve?: (name: string, override?: string | null, env?: ResolveEnv) => Promise<string>
   /** How long chat deltas coalesce before a post (tests shorten it). */
   flushMs?: number
   /** Platform whose clipboard tools to use (tests); defaults to the worker's. */
@@ -288,6 +288,14 @@ export function diffPage(files: DiffFileWire[], cursor: number, budget = DIFF_PA
   return { files: page, nextCursor: i < files.length ? i : null, total: files.length }
 }
 
+/** Per agent: the setting that names its executable, and whether a `.cmd` shim on PATH (Volta, npm,
+ *  pnpm) may be traced to the real `.exe` inside its package. */
+const AGENT_LOOKUP: Partial<Record<AgentId, { setting: string; vendored?: boolean }>> = {
+  claude: { setting: 'claudePath' },
+  codex: { setting: 'codexPath', vendored: true },
+  opencode: { setting: 'opencodePath', vendored: true }
+}
+
 export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): { dispose(): void } {
   // Language: the system's for now; the one a frame reported last time once storage answers, and
   // whatever a frame reports from then on (`app.locale`).
@@ -328,8 +336,11 @@ export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): { dispose()
     const ref = row && isLocal(row) ? await repos.remoteOf(row.path).catch(() => null) : null
     return ref?.host
   }
-  const resolveAgent = async (agent: AgentId) =>
-    resolve(AGENTS[agent].bin, agent === 'claude' ? await setting('claudePath') : null)
+  const vendored = { search: rememberMisses(findVendoredExe) }
+  const resolveAgent = async (agent: AgentId) => {
+    const how = AGENT_LOOKUP[agent]
+    return resolve(AGENTS[agent].bin, how ? await setting(how.setting) : null, how?.vendored ? vendored : undefined)
+  }
 
   const gitlab = new GitLab({ run: deps.run, glab, defaultHost: () => setting('defaultHost'), sleep: deps.sleep })
   const repos = new Repos({ orca, run: deps.run, git })

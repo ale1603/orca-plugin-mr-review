@@ -988,7 +988,7 @@ table.diff tr.extra td { padding: 10px 14px; background: var(--surface); font-fa
 /* agent marks (one tint per agent; Antigravity's "A" carries its own gradient) */
 .ag-glyph { display: inline-flex; align-items: center; justify-content: center; flex: none; color: var(--ag, var(--muted-fg)); }
 .ag-glyph svg { display: block; overflow: visible; }
-.ag-claude { --ag: #d97757; } .ag-codex { --ag: var(--fg); } .ag-agy { --ag: #6f86f5; } .ag-devin { --ag: var(--fg); }
+.ag-claude { --ag: #d97757; } .ag-codex { --ag: var(--fg); } .ag-agy { --ag: #6f86f5; } .ag-devin { --ag: var(--fg); } .ag-opencode { --ag: var(--fg); }
 :root[data-theme="dark"] .ag-claude { --ag: #e3896a; }
 
 /* who answered, and where another agent took over */

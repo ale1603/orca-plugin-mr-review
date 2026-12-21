@@ -303,7 +303,7 @@ export interface ChatHistory {
 }
 
 /** The agent CLIs the chat can run. */
-export type AgentId = 'claude' | 'codex' | 'agy' | 'devin'
+export type AgentId = 'claude' | 'codex' | 'agy' | 'devin' | 'opencode'
 
 export interface AgentInfo {
   id: AgentId

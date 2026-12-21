@@ -1,11 +1,11 @@
 // Finding `glab`, `git` and `claude`, and the environment they run in. The platform is injected, so
 // the Windows rules (`.exe`, no `.cmd`, one `Path` key) are checked on any OS.
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { assert, test } from 'orca/testing'
 import { setLang } from '../shared/i18n.ts'
-import { childEnv, CommandError, extraPathDirs, resolveBinary } from './exec.ts'
+import { childEnv, CommandError, extraPathDirs, findVendoredExe, rememberMisses, resolveBinary } from './exec.ts'
 
 const code = (expected: string) => (error: unknown) => error instanceof CommandError && error.code === expected
 
@@ -101,4 +101,155 @@ test('off Windows PATH stays one key with the user\'s folders first, and Path is
   assert.ok(dirs.includes('/usr/bin'))
   assert.equal(env.Path, 'unrelated')
   assert.equal(extraPathDirs('win32', {}).filter((d) => d.startsWith('/')).length, 0)
+})
+
+// ---------------------------------------------------------------------------------------------
+// `.cmd` shims of JS-installed tools (Volta, npm, pnpm): the real `.exe` sits deep inside the package
+
+const PKG = ['tools', 'image', 'packages']
+
+/** Creates empty files (and the folders above them) under `root`; `parts` are joined with the OS separator. */
+async function touch(root: string, ...files: string[][]) {
+  for (const parts of files) {
+    const file = path.join(root, ...parts)
+    await mkdir(path.dirname(file), { recursive: true })
+    await writeFile(file, 'MZ', 'utf8')
+  }
+}
+
+async function withTree(run: (root: string) => Promise<void>) {
+  const root = await mkdtemp(path.join(tmpdir(), 'mrr-vendor-'))
+  try {
+    await run(root)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+}
+
+const CODEX = ['@openai', 'codex', 'node_modules', '@openai', 'codex', 'node_modules', '@openai', 'codex-win32-x64', 'vendor', 'x86_64-pc-windows-msvc', 'bin']
+const OPENCODE = ['opencode-ai', 'node_modules', 'opencode-ai']
+
+test('the real codex.exe is found inside a Volta package image, never a sibling program or another CPU', async () => {
+  await withTree(async (root) => {
+    const volta = path.join(root, 'Volta')
+    const packages = path.join(volta, ...PKG)
+    const arm = [...CODEX.slice(0, 7), 'codex-win32-arm64', 'vendor', 'aarch64-pc-windows-msvc', 'bin']
+    await touch(
+      packages,
+      [...arm, 'codex.exe'],
+      [...CODEX, 'codex-code-mode-host.exe'],
+      [...CODEX, 'codex-command-runner.exe'],
+      [...CODEX, 'codex.exe']
+    )
+    const env = { VOLTA_HOME: volta }
+    assert.equal(await findVendoredExe('codex', { platform: 'win32', env }), path.join(packages, ...CODEX, 'codex.exe'))
+    assert.equal(await findVendoredExe('codex-command', { platform: 'win32', env }), null, 'the exact file name only')
+  })
+})
+
+test('for opencode the plain x64 build beats the launcher stub, the baseline build and ARM', async () => {
+  await withTree(async (root) => {
+    const packages = path.join(root, 'Local', 'Volta', ...PKG)
+    const nested = (folder: string) => [...OPENCODE, 'node_modules', folder, 'bin', 'opencode.exe']
+    await touch(packages, [...OPENCODE, 'bin', 'opencode.exe'], nested('opencode-windows-x64-baseline'), nested('opencode-windows-arm64'))
+    const env = { LOCALAPPDATA: path.join(root, 'Local') }
+    assert.equal(await findVendoredExe('opencode', { platform: 'win32', env }), path.join(packages, ...OPENCODE, 'bin', 'opencode.exe'), 'only the stub is acceptable: no baseline, no ARM')
+    await touch(packages, nested('opencode-windows-x64'))
+    assert.equal(await findVendoredExe('opencode', { platform: 'win32', env }), path.join(packages, ...nested('opencode-windows-x64')))
+  })
+})
+
+test('only baseline or ARM builds are not good enough', async () => {
+  await withTree(async (root) => {
+    const packages = path.join(root, ...PKG)
+    await touch(packages, [...OPENCODE, 'node_modules', 'opencode-windows-x64-baseline', 'bin', 'opencode.exe'], ['tool-arm64', 'bin', 'tool.exe'], ['tool', 'aarch64', 'tool.exe'])
+    assert.equal(await findVendoredExe('opencode', { platform: 'win32', env: { VOLTA_HOME: root } }), null)
+    assert.equal(await findVendoredExe('tool', { platform: 'win32', env: { VOLTA_HOME: root } }), null)
+  })
+})
+
+test('npm and pnpm roots are searched too; .bin is skipped; a better rank wins, then the earlier root', async () => {
+  await withTree(async (root) => {
+    const appdata = path.join(root, 'Roaming')
+    const local = path.join(root, 'Local')
+    const env = { APPDATA: appdata, LOCALAPPDATA: local }
+    const npm = path.join(appdata, 'npm', 'node_modules')
+    const pnpm = path.join(local, 'pnpm')
+    await touch(npm, ['.bin', 'tool.exe'])
+    await touch(pnpm, ['store', 'v11', 'links', 'tool-win32-x64', 'tool.exe'])
+    assert.equal(await findVendoredExe('tool', { platform: 'win32', env }), null, '.bin holds shims, not programs; pnpm\'s store is a cache, not an install')
+    const store = ['global', '5', 'node_modules', '.pnpm', 'tool-win32-x64@1', 'node_modules', 'tool-win32-x64', 'bin', 'tool.exe']
+    await touch(pnpm, store)
+    assert.equal(await findVendoredExe('tool', { platform: 'win32', env }), path.join(pnpm, ...store))
+    await touch(npm, ['tool', 'bin', 'tool.exe'])
+    assert.equal(await findVendoredExe('tool', { platform: 'win32', env }), path.join(pnpm, ...store), 'no arch in the npm name: the pnpm win32-x64 build ranks higher')
+    await touch(npm, ['tool-win32-x64', 'tool.exe'])
+    assert.equal(await findVendoredExe('tool', { platform: 'win32', env }), path.join(npm, 'tool-win32-x64', 'tool.exe'), 'same rank: the earlier root')
+  })
+})
+
+test('the search is bounded: depth, folders visited, links not followed, nothing off Windows', async () => {
+  await withTree(async (root) => {
+    const packages = path.join(root, ...PKG)
+    const env = { VOLTA_HOME: root }
+    await touch(packages, ['a', 'b', 'c', 'tool.exe'])
+    assert.equal(await findVendoredExe('tool', { platform: 'win32', env, maxDepth: 3 }), path.join(packages, 'a', 'b', 'c', 'tool.exe'))
+    assert.equal(await findVendoredExe('tool', { platform: 'win32', env, maxDepth: 2 }), null, 'one level too deep')
+    assert.equal(await findVendoredExe('tool', { platform: 'linux', env }), null)
+    assert.equal(await findVendoredExe('tool', { platform: 'win32', env: {} }), null, 'no root known')
+
+    const wide = path.join(root, 'wide')
+    for (let i = 0; i < 6; i++) await touch(path.join(wide, ...PKG), [`d${i}`, i === 5 ? 'late.exe' : 'x.txt'])
+    assert.equal(await findVendoredExe('late', { platform: 'win32', env: { VOLTA_HOME: wide }, maxDirs: 4 }), null, 'stops after maxDirs folders')
+    assert.ok(await findVendoredExe('late', { platform: 'win32', env: { VOLTA_HOME: wide }, maxDirs: 50 }))
+
+    const outside = path.join(root, 'outside')
+    await touch(outside, ['linked.exe'])
+    try {
+      await symlink(outside, path.join(packages, 'link'), 'junction')
+    } catch {
+      return // no link rights here: the rest of the check does not apply
+    }
+    assert.equal(await findVendoredExe('linked', { platform: 'win32', env }), null, 'a link is not followed')
+  })
+})
+
+test('a .cmd shim on PATH is traced to the real .exe only when no .exe is on PATH, and a setting is never traced', async () => {
+  setLang('en')
+  const real = path.join(tmpdir(), 'mrr-vendored', 'codex.exe')
+  const asked: string[] = []
+  const search = async (name: string) => (asked.push(name), real)
+  const shim = folders(['a/codex.cmd'])
+  assert.equal(await resolveBinary('codex', null, { platform: 'win32', dirs: shim.dirs, isFile: shim.isFile, search }), real)
+  assert.deepEqual(asked, ['codex'])
+  const exe = folders(['a/codex.cmd', 'b/codex.exe'])
+  assert.equal(await resolveBinary('codex', null, { platform: 'win32', dirs: exe.dirs, isFile: exe.isFile, search }), path.join(exe.b, 'codex.exe'))
+  assert.equal(asked.length, 1, 'an .exe on PATH needs no search')
+  const none = folders([])
+  await assert.rejects(resolveBinary('codex', null, { platform: 'win32', dirs: none.dirs, isFile: none.isFile, search }), /was not found on PATH/)
+  assert.equal(asked.length, 1, 'nothing on PATH, no shim: nothing to trace')
+  // Nothing found under the roots: the clear message about the script stays.
+  await assert.rejects(
+    resolveBinary('codex', null, { platform: 'win32', dirs: shim.dirs, isFile: shim.isFile, search: async () => null }),
+    (e: unknown) => code('unavailable')(e) && (e as Error).message.includes(path.join(shim.a, 'codex.cmd')) && /codex\.exe/.test((e as Error).message)
+  )
+  const custom = path.join(tmpdir(), 'mrr-tools', 'codex.cmd')
+  await assert.rejects(resolveBinary('codex', custom, { platform: 'win32', dirs: [], isFile: async (f) => f === custom, search }), /cannot run/)
+  assert.equal(asked.length, 1, 'a configured path is taken as it is')
+})
+
+test('a search that found nothing is not repeated for a few minutes, a hit is never remembered as a miss', async () => {
+  let clock = 1_000
+  const asked: string[] = []
+  const answers: Record<string, string | null> = { codex: null, opencode: 'C:\\x\\opencode.exe' }
+  const search = rememberMisses(async (name) => (asked.push(name), answers[name] ?? null), 60_000, () => clock)
+  assert.equal(await search('codex'), null)
+  assert.equal(await search('codex'), null)
+  assert.deepEqual(asked, ['codex'], 'the second ask is answered from the miss')
+  assert.equal(await search('opencode'), 'C:\\x\\opencode.exe')
+  assert.equal(await search('opencode'), 'C:\\x\\opencode.exe')
+  assert.deepEqual(asked, ['codex', 'opencode', 'opencode'], 'hits are searched again (resolveBinary caches them)')
+  clock += 60_001
+  answers.codex = 'C:\\x\\codex.exe'
+  assert.equal(await search('codex'), 'C:\\x\\codex.exe', 'after the wait it looks again, and finds what was installed meanwhile')
 })

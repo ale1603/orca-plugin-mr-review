@@ -7,6 +7,7 @@ Everything here needs a running Orca and a real GitLab, so it is done by hand. U
 2. From the plugin folder run `orca plugin validate .`, then load it with `orca plugin dev watch .` (or enable it and approve the fingerprint `orca plugin inspect .` prints). Open the **MR Review** panel in the right sidebar.
 3. Set the plugin setting `defaultHost` if you will paste bare `group/project!12` references.
 4. On Windows, with the plugin's path settings empty, `glab`, `git` and `claude` are all found (installed as `.exe`, for example by winget or Git for Windows). A machine where only a `.cmd` or `.bat` shim exists (`glab.cmd`, an npm-installed `claude.cmd`) gets the message that names the file and asks for the real executable in the settings, and nothing runs.
+5. On Windows with Codex and opencode installed through Volta (PATH holds only `codex.cmd` / `opencode.cmd`), both appear as available in the chat's agent picker with their real `.exe` path (check with the picker's "detect again"), with the path settings empty. Then set **Path to codex** to the shim (`codex.cmd`): Codex drops out of the picker, because a configured path is never traced and a script cannot be run; set it to the real `codex.exe` and it is back.
 
 ## Read only
 - [ ] The panel lists open, closed and merged MRs of the focused workspace's project; search by title, author and `!12` works.
@@ -55,6 +56,10 @@ Everything here needs a running Orca and a real GitLab, so it is done by hand. U
 - [ ] Cmd/Ctrl+Click a symbol: local checkout first; without one, results come from the project search and are checked at the MR head.
 - [ ] Chat with each installed agent CLI; ask for a summary; "Launch agent in workspace" starts on the MR branch (`glab mr checkout`).
 - [ ] The agent reads the MR with `glab mr view <n> --repo <host>/<path> --comments` on a host that is not glab's default.
+- [ ] opencode: pick it, choose a `provider/model` from its list (or Default) and ask for a summary of the MR. It answers, the activity line shows what it reads, and no `--auto` or file edit is ever involved. Ask it to change a file or run `git push`: it refuses (edit and shell commands are denied).
+- [ ] opencode keeps its session: a second question in the same chat continues the same session (it remembers the first answer without the chat being re-sent), and after switching to another agent and back it still answers.
+- [ ] opencode with a pasted image: the image is attached to the turn (needs a model that accepts images; a text-only model should fail with its own message, shown in the chat).
+- [ ] With only Codex and opencode installed through Volta on Windows, the picker offers both (see Setup 5) and a turn with each runs.
 
 ## Batch Hub and quick actions
 - [ ] Copy a message with several MR links from different projects (one nested group, e.g. `group/sub/project`): the shortcut (Mod+Alt+Shift+P) opens one Batch Hub; every row shows state, pipeline, review state and `+/-`. A bare `group/project!12` in the message is read with `defaultHost`.
