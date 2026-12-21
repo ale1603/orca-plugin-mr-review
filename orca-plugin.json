@@ -189,5 +189,47 @@
     }
   ],
   "repository": "https://github.com/ale1603/orca-plugin-mr-review",
-  "homepage": "https://github.com/ale1603/orca-plugin-mr-review"
+  "homepage": "https://github.com/ale1603/orca-plugin-mr-review",
+  "cover": {
+    "path": "assets/screenshot-diff-inline-review.png",
+    "alt": "A merge request diff in a dark theme: three lines selected, an inline comment box open, and a reviewer's suggestion shown as a mini diff below."
+  },
+  "screenshots": [
+    {
+      "path": "assets/screenshot-batch-hub.png",
+      "alt": "Batch Hub in a dark theme: eight merge requests from three projects with pipeline, review and size, and an agent chat beside them answering which are ready.",
+      "caption": "Several projects' merge requests in one tab, with one agent.",
+      "theme": "dark"
+    },
+    {
+      "path": "assets/screenshot-agent-switcher.png",
+      "alt": "Agent chat beside a diff in a dark theme: answers from Claude and Codex, the agent, model and effort picker open, and file and line chips in the input.",
+      "caption": "One chat, several agents, models and effort levels.",
+      "theme": "dark"
+    },
+    {
+      "path": "assets/screenshot-go-to-definition.png",
+      "alt": "A diff in a dark theme with a symbol underlined under the pointer and a side peek showing the definition, with tabs for the names followed so far.",
+      "caption": "Ctrl or Cmd and click a name to peek at its definition.",
+      "theme": "dark"
+    },
+    {
+      "path": "assets/screenshot-merge-flow.png",
+      "alt": "The merge form open over a merge request in a dark theme: squash commits, an editable commit message and the option to delete the source branch.",
+      "caption": "Merge with squash, a commit message and branch cleanup.",
+      "theme": "dark"
+    },
+    {
+      "path": "assets/screenshot-overview.png",
+      "alt": "A merge request overview in a light theme: description with a table, list and image, labels, reviewers with approvals, and the pipeline with its failing job.",
+      "caption": "Overview with reviewers, approvals and the pipeline's jobs.",
+      "theme": "light"
+    },
+    {
+      "path": "assets/screenshot-review-submit.png",
+      "alt": "The finish-review popover in a light theme: a summary, Comment and Approve choices, and three pending inline comments ready to be submitted together.",
+      "caption": "Pending comments go out together as one review.",
+      "theme": "light"
+    }
+  ]
 }

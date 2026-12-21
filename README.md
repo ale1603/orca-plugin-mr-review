@@ -4,6 +4,8 @@ Review GitLab merge requests inside [Orca](https://www.onorca.dev) in a dense, L
 
 This is a port of [pr-review-plugin](https://github.com/OctavioSerpe/pr-review-plugin) by Octavio Serpe (MIT), moved from GitHub pull requests to GitLab merge requests. See [NOTICE](NOTICE).
 
+![A merge request diff in a dark theme: three lines selected, an inline comment box open, and a reviewer's suggestion shown as a mini diff below.](assets/screenshot-diff-inline-review.png)
+
 ## What it does
 
 - **Overview, diffs and commits:** two-column MR overview, split and unified diffs with syntax and word-level highlights, a file tree, per-file "Reviewed", a commit picker, labels, reviewers and approvals, and the head pipeline with its jobs.
@@ -16,7 +18,51 @@ This is a port of [pr-review-plugin](https://github.com/OctavioSerpe/pr-review-p
 - **Quick actions:** open the MR link on your clipboard, and the current branch's MR in the status bar.
 - **Dark, light and auto themes; English and Spanish UI** (follows Orca's language).
 
+Screenshots: the chat panel is a capture from Orca; the others are the plugin's own screens rendered with made-up sample data (`acme/web`, alice, bob), which is why they carry no Orca window around them.
+
+**Agent chat beside a merge request**
+
 ![Agent chat panel beside a merge request: quick prompts, the agent picker and the input with attach and @ buttons.](assets/screenshot-agent-chat.png)
+
+**Overview: description, reviewers, approvals and pipeline**
+
+![A merge request overview in a light theme: description with a table, list and image, labels, reviewers with approvals, and the pipeline with its failing job.](assets/screenshot-overview.png)
+
+**Review: pending comments go out together**
+
+![The finish-review popover in a light theme: a summary, Comment and Approve choices, and three pending inline comments ready to be submitted together.](assets/screenshot-review-submit.png)
+
+**Merge with squash, a message and branch cleanup**
+
+![The merge form open over a merge request in a dark theme: squash commits, an editable commit message and the option to delete the source branch.](assets/screenshot-merge-flow.png)
+
+**Merge disabled: rebase offered and the failing check shown**
+
+![A merge request whose branch is behind and whose pipeline failed: Merge is disabled, Rebase is offered and the rail shows the failing job and the Behind branch.](assets/screenshot-merge-blocked.png)
+
+**Images in descriptions and comments**
+
+![The overview in a light theme with a diagram in the description and a screenshot inside a comment.](assets/screenshot-images.png)
+
+**Before and after of a changed image**
+
+![The diff of a changed image in a light theme: the before and after pictures side by side.](assets/screenshot-image-diff.png)
+
+**Go to Definition in a side peek**
+
+![A diff in a dark theme with a symbol underlined under the pointer and a side peek showing the definition, with tabs for the names followed so far.](assets/screenshot-go-to-definition.png)
+
+**One chat, several agents, models and effort levels**
+
+![Agent chat beside a diff in a dark theme: answers from Claude and Codex, the agent, model and effort picker open, and file and line chips in the input.](assets/screenshot-agent-switcher.png)
+
+**Batch Hub: merge requests from several projects with one agent**
+
+![Batch Hub in a dark theme: eight merge requests from three projects with pipeline, review and size, and an agent chat beside them answering which are ready.](assets/screenshot-batch-hub.png)
+
+**Side panel: the open merge requests of the project**
+
+![The side panel in a dark theme: the open merge requests of the focused project with their state and pipeline.](assets/screenshot-mr-list-panel.png)
 
 ## Requirements
 
