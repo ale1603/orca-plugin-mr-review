@@ -163,6 +163,17 @@ test('the chat prompt names the MR as path!number and says how to read it with g
   assert.ok(!systemPrompt(GITLAB_SLUG, 12, false).includes('never modify files'))
 })
 
+test('the chat prompt carries the review guidance, and points at the repository\'s own rules only with a checkout', () => {
+  const withCheckout = systemPrompt(GITLAB_SLUG, 12, true)
+  assert.ok(withCheckout.includes('Blocking (breaks behavior, leaks or loses data, breaks a contract, blocks a rollback)'))
+  assert.ok(withCheckout.includes('Nit (at most five)'))
+  assert.ok(withCheckout.includes('what you cannot confirm is a question, not a defect'))
+  assert.ok(withCheckout.includes('REVIEW.md, CLAUDE.md or AGENTS.md exist at the root of your working directory'))
+  const without = systemPrompt(GITLAB_SLUG, 12, false)
+  assert.ok(without.includes('Nit (at most five)'))
+  assert.ok(!without.includes('REVIEW.md'), 'nothing to read without a checkout')
+})
+
 test('Launch agent in workspace: the MR, the branch, glab mr checkout and the commands to read it', () => {
   const mr = { title: 'Add feature', url: `https://${GITLAB_SLUG.split('/')[0]}/acme/platform/web/-/merge_requests/12`, headRefName: 'feat/x', baseRefName: 'main' }
   const onHead = launchPrompt({ slug: GITLAB_SLUG, number: 12, mr, target: { onHeadBranch: true, branch: 'feat/x' }, instructions: '  Fix the comments  ' })

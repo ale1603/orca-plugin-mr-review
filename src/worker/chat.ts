@@ -20,7 +20,7 @@ import type {
 import { AGENTS, agentStampLabel, isAgentId, modelArgs, planTurn, prettyModel, type CatalogModel } from './agents.ts'
 import type { Spawner, StreamingChild } from './exec.ts'
 import type { StreamEvent } from './streams.ts'
-import { buildBatchPrompt } from './batch.ts'
+import { buildBatchPrompt, reviewGuidance } from './batch.ts'
 import { saveImages, sweepUploads, uploadParts, uploadsRoot, type SavedImages } from './uploads.ts'
 
 export { activityLabel, createStreamParser, type StreamEvent } from './streams.ts'
@@ -83,6 +83,7 @@ export function systemPrompt(slug: string, number: number, hasCheckout: boolean)
     hasCheckout
       ? 'Your working directory is a local checkout of this repository: you may read files there to answer, but never modify files and never run commands that change anything.'
       : 'Your working directory is not a checkout of this repository: answer from the MR context.',
+    reviewGuidance(hasCheckout),
     'Answer in the same language the user writes in, concisely, using GitLab-flavored Markdown.',
     'When you suggest review comments, write them so they can be pasted directly into GitLab.'
   ].join(' ')
@@ -328,6 +329,8 @@ export interface ChatContext {
   fileTexts?: Map<string, string>
   /** Local checkout to run in, or null. */
   cwd: string | null
+  /** Checkouts of the other repositories of a group, readable besides `cwd` (Claude only). */
+  extraDirs?: string[]
   fallbackCwd: string
   /** A group of MRs (the Batch Hub) instead of one: its own prompt and context. */
   batch?: {
@@ -648,7 +651,8 @@ export class ChatManager {
         effort: chosen.effort,
         resume: opts.resume,
         partial: opts.partial,
-        images: saved
+        images: saved,
+        dirs: context.extraDirs
       })
       const parser = plan.parser()
       let child: StreamingChild

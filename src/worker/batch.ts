@@ -126,7 +126,22 @@ function cut(text: string, max: number, note = '…(truncated)'): string {
   return text.length > max ? `${text.slice(0, max)}\n${note}` : text
 }
 
-export function batchSystemPrompt(count: number, hasCheckout: boolean): string {
+/** How to review, for the single-MR chat and the group chat: what to say first, severity,
+ *  evidence and what to leave out. The repository's own REVIEW.md, when there is a checkout,
+ *  adds its own rules. */
+export function reviewGuidance(hasCheckout: boolean): string {
+  return [
+    'When you review: start with what the MR changes, then the findings. Give each finding a severity: Blocking (breaks behavior, leaks or loses data, breaks a contract, blocks a rollback), Important (a likely bug, a real risk in normal use or a broken team rule), Minor, or Nit (at most five).',
+    'Quote the file and line for every Blocking or Important finding, checked in code you can read; what you cannot confirm is a question, not a defect.',
+    'Skip what a linter, the compiler or CI already catches, generated files, and code the MR does not touch (mention that apart, at most three). Few precise, short comments beat many; do not repeat what the MR discussion already says or raise again what the author answered or fixed. Also check what is missing: tests for new logic, translations, migrations, docs.',
+    ...(hasCheckout
+      ? ["If REVIEW.md, CLAUDE.md or AGENTS.md exist at the root of your working directory, read them first: they hold the repository's own review rules."]
+      : [])
+  ].join(' ')
+}
+
+/** `others`: checkouts of the group's other repositories, which the agent may read as well. */
+export function batchSystemPrompt(count: number, hasCheckout: boolean, others: { slug: string; dir: string }[] = []): string {
   return [
     `You are a code-review assistant embedded in Orca's MR Review plugin, helping the user review a group of ${count} related GitLab merge requests at once (possibly across several repositories).`,
     'A compact context for every MR (description, changed files and a trimmed diff) is included in the conversation; MRs the user mentions with @ come with their full diff.',
@@ -134,6 +149,9 @@ export function batchSystemPrompt(count: number, hasCheckout: boolean): string {
     hasCheckout
       ? 'Your working directory is a local checkout of one of these repositories: you may read files there, but never modify files and never run commands that change anything.'
       : 'Answer from the MR context.',
+    ...(others.length > 0 ? [`Other repositories of the group are checked out too, read-only: ${others.map((o) => `${o.slug} at ${o.dir}`).join('; ')}.`] : []),
+    'MRs of a group often depend on each other (an API and its client): check the contract between them (routes, fields, order of deployment) and say which MR you could not review.',
+    reviewGuidance(hasCheckout),
     'Always name MRs as host/group/project!number. Answer in the same language the user writes in, concisely, using GitLab-flavored Markdown.'
   ].join(' ')
 }

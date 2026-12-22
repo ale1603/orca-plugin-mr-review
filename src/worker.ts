@@ -651,17 +651,21 @@ export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): { dispose()
     }))
   }
 
-  /** A local checkout of one of the group's repos (in group order), for the chat to read code. */
-  const batchCwd = async (entries: BatchEntry[]): Promise<string | null> => {
-    const tried = new Set<string>()
-    for (const e of entries) {
-      const ref = parseRepoSlug(e.slug)
-      if (!ref || tried.has(e.slug.toLowerCase())) continue
-      tried.add(e.slug.toLowerCase())
-      const [ws] = await repos.workspacesFor(ref, e.mr?.headRefName).catch(() => [])
-      if (ws) return repos.pathOf(ws.workspaceId)
-    }
-    return null
+  /** A local checkout for each repo of the group that has one (in group order): the first is where
+   *  the chat runs, the rest it may read too. */
+  const batchCheckouts = async (entries: BatchEntry[]): Promise<{ slug: string; dir: string }[]> => {
+    const seen = new Set<string>()
+    const firsts = entries.filter((e) => !seen.has(e.slug.toLowerCase()) && seen.add(e.slug.toLowerCase()))
+    const found = await Promise.all(
+      firsts.map(async (e) => {
+        const ref = parseRepoSlug(e.slug)
+        if (!ref) return null
+        const [ws] = await repos.workspacesFor(ref, e.mr?.headRefName).catch(() => [])
+        const dir = ws ? await repos.pathOf(ws.workspaceId).catch(() => null) : null
+        return dir ? { slug: e.slug, dir } : null
+      })
+    )
+    return found.filter((c): c is { slug: string; dir: string } => c !== null)
   }
 
   /** With no local workspace there is no tab to open: hand the MR to the panel, now if it is
@@ -1262,7 +1266,8 @@ export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): { dispose()
       const entries = await batchEntries(mrs)
       const mentioned = new Set(attachments.filter((a) => a.kind === 'file').map((a) => a.path.toLowerCase()))
       const mentions = mentionContext(entries.filter((e) => mentioned.has(`${e.slug}!${e.number}`.toLowerCase())))
-      const cwd = await batchCwd(entries)
+      const [first, ...others] = await batchCheckouts(entries)
+      const cwd = first?.dir ?? null
       const key = batchChatKey(id)
       const { runId, message, by } = await chat.send(
         key,
@@ -1274,8 +1279,9 @@ export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): { dispose()
           mr: null,
           files: null,
           cwd,
+          extraDirs: others.map((o) => o.dir),
           fallbackCwd: tmpdir(),
-          batch: { system: batchSystemPrompt(entries.length, Boolean(cwd)), context: batchContext(entries), contextId: batchContextId(entries), mentions }
+          batch: { system: batchSystemPrompt(entries.length, Boolean(cwd), others), context: batchContext(entries), contextId: batchContextId(entries), mentions }
         },
         choice
       )

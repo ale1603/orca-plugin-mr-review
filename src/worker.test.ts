@@ -2081,6 +2081,29 @@ test('batch.chatSend gives the agent every MR of the group and the full diff of 
   await mounted.deactivate()
 })
 
+test('batch.chatSend runs in one checkout, lets Claude read the group\'s other checkouts and names them in the prompt', async () => {
+  const w = worker([...MR_ROUTES, ...openMrRoutes('acme/other', 4), ...gitRoutes()], {
+    host: workspaceHost(),
+    script: (_child, emit, close) => {
+      for (const line of STREAM) emit(line)
+      close(0)
+    }
+  })
+  const mounted = await w.mount()
+  const mrs = [
+    { host: H, path: 'acme/web', number: 7 },
+    { host: H, path: 'acme/other', number: 4 }
+  ]
+  await mounted.request('batch.chatSend', { id: 'b5', mrs, text: 'Do the contracts match?' })
+  await until(() => mounted.posts.some((p) => p.event === 'chat.done'))
+  const child = w.spawner.children[0]
+  assert.equal(child.cwd, WS_PATH)
+  assert.deepEqual(child.args.slice(child.args.indexOf('--add-dir'), child.args.indexOf('--add-dir') + 3), ['--add-dir', OTHER_PATH, '--append-system-prompt'])
+  assert.ok(child.args.some((a) => a.includes(`${H}/acme/other at ${OTHER_PATH}`)), 'the system prompt says where the other checkout is')
+  assert.ok(!child.args.some((a) => a.includes(`${H}/acme/web at `)), 'the one it runs in is not listed twice')
+  await mounted.deactivate()
+})
+
 /** The routes one MR of `path` needs to open in full: its detail, commits, discussions, jobs and diff. */
 function openMrRoutes(path: string, iid: number): [RegExp, Reply][] {
   const project = `projects/${encodeURIComponent(path)}`

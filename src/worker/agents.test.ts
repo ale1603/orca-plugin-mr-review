@@ -303,6 +303,19 @@ test('catalogs detect installed agents and cache model lists (never a failed one
   assert.ok(runs.includes('/bin/opencode models --pure'), '--pure keeps the user\'s own plugins off stdout')
 })
 
+test('the group\'s other checkouts are --add-dir folders for Claude, next to the images folder, and nothing for the rest', () => {
+  const base = { prompt: 'Q', system: 'SYS', model: null, effort: null, resume: null, dirs: ['/work/api', '/work/web'] }
+  const claude = planTurn('claude', base)
+  const at = claude.args.indexOf('--add-dir')
+  assert.deepEqual(claude.args.slice(at, at + 4), ['--add-dir', '/work/api', '/work/web', '--append-system-prompt'])
+  const both = planTurn('claude', { ...base, images: { dir: '/tmp/up/1', paths: ['/tmp/up/1/a.png'] } })
+  assert.deepEqual(both.args.slice(both.args.indexOf('--add-dir'), both.args.indexOf('--add-dir') + 4), ['--add-dir', '/tmp/up/1', '/work/api', '/work/web'])
+  assert.ok(!planTurn('claude', { ...base, dirs: [] }).args.includes('--add-dir'))
+  for (const agent of ['codex', 'agy', 'devin', 'opencode'] as const) {
+    assert.ok(!planTurn(agent, base).args.some((a) => a.includes('/work/')), `${agent}: no folder flags`)
+  }
+})
+
 test('attached images reach each agent its own way: --add-dir, --image or only the prompt', () => {
   const base = { prompt: 'Q', system: 'SYS', model: null, effort: null, resume: null }
   const images = { dir: '/tmp/up/1', paths: ['/tmp/up/1/1-a.png', '/tmp/up/1/2-b.jpg'] }

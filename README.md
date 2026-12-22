@@ -14,7 +14,8 @@ This is a port of [pr-review-plugin](https://github.com/OctavioSerpe/pr-review-p
 - **Inline images:** pictures in descriptions and comments (including private uploads) and before/after previews of changed images.
 - **Go to Definition:** Cmd/Ctrl+Click on a symbol opens a side peek from your local checkout, or from the project search checked at the MR head. Follow definitions in tabs, expand lines, open the file in Orca.
 - **Agent chat:** ask about the MR with Claude Code, Codex, Antigravity, Devin or opencode (whichever CLIs you have), with one agent/model/effort picker, `@file` and line-range context, and pasted images or files. Each agent is restricted as listed under "How it works".
-- **Batch Hub:** paste a chat message with MR links from several projects and review them in one tab, with one agent that sees all of them. Rows load with one GraphQL call per project.
+  The agent reviews with a fixed method: what the MR changes first, findings graded Blocking / Important / Minor / Nit with `file:line` evidence, unconfirmed things asked as questions, no noise a linter or CI already covers. If the checkout has a `REVIEW.md`, `CLAUDE.md` or `AGENTS.md` at its root, it reads them first, so each repository can add its own review rules.
+- **Batch Hub:** paste a chat message with MR links from several projects and review them in one tab, with one agent that sees all of them (it also checks the contract between the MRs). Rows load with one GraphQL call per project. The chat runs in the checkout of one of the repos; Claude Code can also read the checkouts of the group's other repos (the other agents are only told where they are).
 - **Quick actions:** open the MR link on your clipboard, and the current branch's MR in the status bar.
 - **Dark, light and auto themes; English and Spanish UI** (follows Orca's language).
 

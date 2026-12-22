@@ -284,6 +284,8 @@ export function planTurn(
     partial?: boolean
     /** Attached images: their absolute paths and the folder that holds them. */
     images?: { dir: string; paths: string[] } | null
+    /** More folders the agent may read (the other checkouts of a group); only Claude takes them. */
+    dirs?: string[]
   }
 ): TurnPlan {
   const images = o.images && o.images.paths.length > 0 ? o.images : null
@@ -292,7 +294,9 @@ export function planTurn(
     case 'claude': {
       const args = ['-p', '--output-format', 'stream-json', '--verbose']
       if (o.partial !== false) args.push('--include-partial-messages')
-      if (images) args.push('--add-dir', images.dir)
+      const readable = [...(images ? [images.dir] : []), ...(o.dirs ?? [])]
+      // `--add-dir` takes several folders; the next flag ends the list.
+      if (readable.length > 0) args.push('--add-dir', ...readable)
       args.push('--append-system-prompt', o.system, '--disallowedTools', ...CLAUDE_DENIED_TOOLS)
       if (o.model) args.push('--model', o.model)
       if (o.effort) args.push('--effort', o.effort)

@@ -137,7 +137,13 @@ test('the group prompt names MRs as host/group/project!number and says how to re
     assert.ok(text.includes('Always name MRs as host/group/project!number.'))
     assert.ok(text.includes(hasCheckout ? 'never modify files' : 'Answer from the MR context.'))
     assert.ok(!/github|\bgh\b|pull request|\bPRs?\b|owner\/repo/i.test(text))
+    assert.ok(text.includes('Nit (at most five)'), 'the review guidance is there')
+    assert.ok(text.includes('check the contract between them'))
+    assert.ok(!text.includes('checked out too'), 'no other checkouts, no line about them')
+    assert.equal(text.includes('REVIEW.md'), hasCheckout)
   }
+  const others = batchSystemPrompt(3, true, [{ slug: 'gitlab.example.com/acme/api', dir: '/work/api' }, { slug: 'gitlab.example.com/acme/web', dir: '/work/web' }])
+  assert.ok(others.includes('checked out too, read-only: gitlab.example.com/acme/api at /work/api; gitlab.example.com/acme/web at /work/web.'))
 })
 
 // ------------------------------------------------------------------ rows

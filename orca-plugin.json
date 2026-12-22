@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "mr-review",
   "name": "MR Review",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "GitLab merge request review inside Orca: overview, diffs, inline and multi-line comments with suggestions, draft-note reviews, merge and rebase, images, Go to Definition, a multi-agent chat and a multi-MR Batch Hub. Ported from OctavioSerpe/pr-review-plugin (MIT).",
   "author": {
     "name": "ale1603",
